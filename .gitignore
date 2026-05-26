@@ -1,10 +1,21 @@
-# Dependencies
+# Python environment
+.venv/
 node_modules/
 
 # Build and test output
 dist/
+build/
 coverage/
-*.tsbuildinfo
+htmlcov/
+.coverage
+coverage.xml
+.pytest_cache/
+.ruff_cache/
+.pre-commit-cache/
+*.egg-info/
+__pycache__/
+*.py[cod]
+.husky/_/
 
 # Local company-kb caches and databases
 .company-kb/

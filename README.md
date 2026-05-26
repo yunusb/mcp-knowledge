@@ -13,17 +13,16 @@ The MVP is read-only:
 
 ## Requirements
 
-- Node.js 24 or newer
+- Python 3.11 or newer
+- uv
 - Git 2.30 or newer
 - GitLab token with `read_api` and `read_repository`
-
-Node 24 is required because the MVP uses the built-in `node:sqlite` module to avoid shipping native SQLite bindings.
 
 ## Install
 
 ```bash
-npm install
-npm run build
+uv sync --dev
+uv run company-kb-mcp status
 ```
 
 For local development:
@@ -31,8 +30,8 @@ For local development:
 ```bash
 export GITLAB_TOKEN="..."
 cp config.example.yaml ~/.company-kb/config.yaml
-npm run sync -- --config ~/.company-kb/config.yaml
-npm run dev -- --config ~/.company-kb/config.yaml
+uv run company-kb-mcp sync --config ~/.company-kb/config.yaml
+uv run company-kb-mcp serve --config ~/.company-kb/config.yaml
 ```
 
 ## CLI
@@ -48,14 +47,22 @@ company-kb-mcp status --config /path/to/config.yaml
 ## Tests and Coverage
 
 ```bash
-npm test
-npm run test:unit
-npm run test:integration
-npm run test:e2e
-npm run test:coverage
+uv run pytest
+uv run pytest tests/unit
+uv run pytest tests/integration
+uv run pytest tests/e2e
+uv run pytest --cov=src/company_kb_mcp --cov-report=term --cov-report=xml
 ```
 
-The e2e test starts the built MCP server over stdio, lists tools, calls status/search/open-doc, and reads an MCP resource. Coverage reports are written to `coverage/` with text, JSON summary, and lcov output.
+The e2e test starts the real MCP server over stdio, lists tools, calls search, and reads an MCP resource.
+
+Pre-commit replaces Husky:
+
+```bash
+uv run pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push
+```
+
+Configured hooks enforce Conventional Commits, run unit tests before each commit, and run e2e tests before push.
 
 ## MCP Tools
 
@@ -94,7 +101,8 @@ See `config.example.yaml` for all options.
 
 ## Current MVP Limitations
 
-- Semantic vector search is represented by a clean `VectorStore` interface but disabled by default.
+- Semantic vector search is represented by a hexagonal `VectorIndexPort` but disabled by default.
+  A persistent TurboVec adapter can be added without changing MCP tools or retrieval callers.
 - Production keychain and OAuth auth modes return clear unsupported-mode errors until implemented.
 - The first implementation uses explicit allowlists as the safest discovery mode.
 - `company_kb_open_doc` reads the current local cache; historical commit checkout is not implemented.

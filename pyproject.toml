@@ -1,0 +1,59 @@
+[project]
+name = "company-kb-mcp"
+version = "0.1.0"
+description = "Local-first MCP server for searching company Markdown knowledge from GitLab repositories."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "LicenseRef-UNLICENSED"
+authors = [{ name = "Company Engineering Platform" }]
+dependencies = [
+  "markdown-it-py>=3.0.0",
+  "mcp[cli]>=1.17.0",
+  "pathspec>=0.12.1",
+  "pydantic>=2.11.0",
+  "pyyaml>=6.0.2",
+]
+
+[project.scripts]
+company-kb-mcp = "company_kb_mcp.interface.cli.main:main"
+
+[dependency-groups]
+dev = [
+  "pre-commit>=4.3.0",
+  "pytest>=8.4.0",
+  "pytest-cov>=7.0.0",
+  "ruff>=0.14.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.9.0,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
+pythonpath = [".", "src"]
+
+[tool.coverage.run]
+branch = true
+source = ["src/company_kb_mcp"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = [
+  "if TYPE_CHECKING:",
+  "if __name__ == .__main__.:",
+  "raise NotImplementedError",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["B008"]
+
+[tool.ruff.format]
+quote-style = "double"

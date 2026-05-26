@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+from company_kb_mcp.adapters.vector.disabled import DisabledVectorIndex
+from company_kb_mcp.application.retrieval_service import RetrievalService
+from company_kb_mcp.domain.models import SearchFilters
+from tests.helpers.factories import make_config, seed_document
+
+
+def test_sqlite_keyword_search_returns_cited_rows(tmp_path) -> None:
+    config = make_config(tmp_path)
+    store, chunk_id = seed_document(config, "# Production rollback\n\nRun helm rollback service-x.", tmp_path=tmp_path)
+
+    rows = store.keyword_search("helm rollback", SearchFilters(), 10)
+
+    assert rows
+    assert rows[0].id == chunk_id
+    assert rows[0].project_path == "engineering/platform/runbooks"
+    assert rows[0].line_start == 1
+    store.close()
+
+
+def test_retrieval_redacts_and_returns_source_citations(tmp_path) -> None:
+    config = make_config(tmp_path)
+    store, _chunk_id = seed_document(
+        config,
+        "# Production rollback\n\npassword: should-not-leak\nRun helm rollback service-x.",
+        tmp_path=tmp_path,
+    )
+    retrieval = RetrievalService(config, store, DisabledVectorIndex())
+
+    response = retrieval.search(query="helm rollback", limit=5)
+
+    assert response.results
+    result = response.results[0]
+    assert "should-not-leak" not in result.snippet
+    assert result.redactions_applied is True
+    assert result.source.url.endswith("#L1-4")
+    store.close()

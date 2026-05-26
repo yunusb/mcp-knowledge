@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+import argparse
+import json
+from typing import Any
+
+from company_kb_mcp.application.container import build_container
+from company_kb_mcp.interface.mcp.server import serve_stdio
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="company-kb-mcp")
+    parser.add_argument("command", choices=["serve", "sync", "status"])
+    parser.add_argument("--config", dest="config_path")
+    parser.add_argument("--project")
+    parser.add_argument("--force", action="store_true")
+    args = parser.parse_args(argv)
+
+    if args.command == "serve":
+        serve_stdio(args.config_path)
+        return 0
+
+    container = build_container(args.config_path, allow_missing_config=args.command == "status")
+    try:
+        if args.command == "sync":
+            result: dict[str, Any] = container.sync.sync(
+                scope="project" if args.project else "changed",
+                project=args.project,
+                force=args.force,
+            ).to_dict()
+        else:
+            auth = container.gitlab.validate_auth()
+            counts = container.store.status_counts()
+            result = {
+                "status": "ok" if auth.get("authenticated") else "degraded",
+                "gitlab": {
+                    "baseUrl": container.config.gitlab.base_url,
+                    "authenticated": auth.get("authenticated"),
+                    "authMode": container.config.gitlab.auth.mode,
+                    "message": auth.get("message"),
+                },
+                "repositories": {
+                    "configured": len(container.config.repositories.allowlist),
+                    "cloned": counts["cloned"],
+                    "lastSyncAt": counts["lastSyncAt"],
+                },
+                "index": {
+                    "documents": counts["documents"],
+                    "chunks": counts["chunks"],
+                    "semanticSearch": container.config.index.semantic_search,
+                    "keywordSearch": container.config.index.keyword_search,
+                },
+            }
+        print(json.dumps(result, indent=2))
+        return 0
+    finally:
+        container.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
