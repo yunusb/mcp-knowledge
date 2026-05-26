@@ -8,6 +8,7 @@ The MVP is read-only:
 - discovers explicit allowlist projects;
 - clones or updates shallow local repository mirrors;
 - indexes Markdown and MDX files into SQLite + FTS5;
+- persists optional local vectors with `sqlite-vec`;
 - exposes Copilot-friendly MCP tools with GitLab citations;
 - redacts token/secret-looking values from logs and tool output.
 
@@ -68,7 +69,7 @@ Configured hooks enforce Conventional Commits, run unit tests before each commit
 
 - `company_kb_status`: diagnostic state for auth, sync, and index.
 - `company_kb_sync`: read-only clone/pull and incremental Markdown indexing.
-- `company_kb_search`: keyword-first search with project/path filters and citations.
+- `company_kb_search`: hybrid keyword/vector search with project/path filters and citations.
 - `company_kb_open_doc`: open a chunk or exact source line range.
 - `company_kb_answer`: evidence pack for Copilot synthesis.
 - `company_kb_recent_changes`: recently changed indexed docs.
@@ -101,8 +102,9 @@ See `config.example.yaml` for all options.
 
 ## Current MVP Limitations
 
-- Semantic vector search is represented by a hexagonal `VectorIndexPort` but disabled by default.
-  A persistent TurboVec adapter can be added without changing MCP tools or retrieval callers.
+- The default vector path uses `sqlite-vec` plus a deterministic hashing embedding provider.
+  This keeps the first local semantic-search slice lightweight and persistent, but it is not a neural embedding model.
+  A real local embedding model or TurboVec adapter can be added behind the same ports without changing MCP tools.
 - Production keychain and OAuth auth modes return clear unsupported-mode errors until implemented.
 - The first implementation uses explicit allowlists as the safest discovery mode.
 - `company_kb_open_doc` reads the current local cache; historical commit checkout is not implemented.

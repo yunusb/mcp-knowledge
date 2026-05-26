@@ -28,6 +28,7 @@ from company_kb_mcp.domain.models import (
     SecurityConfig,
     SparseCheckoutConfig,
     SyncConfig,
+    VectorStoreConfig,
 )
 
 
@@ -84,8 +85,13 @@ class SyncConfigModel(BaseModel):
 
 
 class EmbeddingConfigModel(BaseModel):
-    provider: str = "disabled"
-    model: str = "all-MiniLM-L6-v2"
+    provider: str = "hashing"
+    model: str = "hashing-384"
+    dimension: int = 384
+
+
+class VectorStoreConfigModel(BaseModel):
+    provider: str = "sqlite-vec"
 
 
 class RerankConfigModel(BaseModel):
@@ -102,6 +108,7 @@ class IndexConfigModel(BaseModel):
     keyword_search: bool = Field(True, alias="keywordSearch")
     semantic_search: bool = Field(False, alias="semanticSearch")
     embedding: EmbeddingConfigModel = Field(default_factory=EmbeddingConfigModel)
+    vector_store: VectorStoreConfigModel = Field(default_factory=VectorStoreConfigModel, alias="vectorStore")
     rerank: RerankConfigModel = Field(default_factory=RerankConfigModel)
 
 
@@ -206,6 +213,10 @@ def _to_domain(model: CompanyKbConfigModel, path: Path) -> CompanyKbConfig:
             embedding=EmbeddingConfig(
                 provider=model.index.embedding.provider,  # type: ignore[arg-type]
                 model=model.index.embedding.model,
+                dimension=model.index.embedding.dimension,
+            ),
+            vector_store=VectorStoreConfig(
+                provider=model.index.vector_store.provider,  # type: ignore[arg-type]
             ),
             rerank=RerankConfig(enabled=model.index.rerank.enabled),
         ),

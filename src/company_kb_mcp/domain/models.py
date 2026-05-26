@@ -5,10 +5,11 @@ from typing import Any, Literal
 
 AuthMode = Literal["env", "token-from-keychain", "oauth", "ssh-agent"]
 DiscoveryMode = Literal["explicit", "groups"]
-EmbeddingProvider = Literal["local", "openai", "azure-openai", "disabled"]
+EmbeddingProvider = Literal["hashing", "local", "openai", "azure-openai", "disabled"]
 LogLevel = Literal["debug", "info", "warn", "error"]
 SearchMode = Literal["hybrid", "keyword", "semantic"]
 SyncScope = Literal["all", "changed", "project"]
+VectorStoreProvider = Literal["sqlite-vec", "turbovec", "disabled"]
 
 
 @dataclass(frozen=True)
@@ -58,8 +59,14 @@ class SyncConfig:
 
 @dataclass(frozen=True)
 class EmbeddingConfig:
-    provider: EmbeddingProvider = "disabled"
-    model: str = "all-MiniLM-L6-v2"
+    provider: EmbeddingProvider = "hashing"
+    model: str = "hashing-384"
+    dimension: int = 384
+
+
+@dataclass(frozen=True)
+class VectorStoreConfig:
+    provider: VectorStoreProvider = "sqlite-vec"
 
 
 @dataclass(frozen=True)
@@ -76,6 +83,7 @@ class IndexConfig:
     keyword_search: bool = True
     semantic_search: bool = False
     embedding: EmbeddingConfig = field(default_factory=EmbeddingConfig)
+    vector_store: VectorStoreConfig = field(default_factory=VectorStoreConfig)
     rerank: RerankConfig = field(default_factory=RerankConfig)
 
 

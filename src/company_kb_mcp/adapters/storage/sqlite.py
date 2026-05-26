@@ -227,6 +227,36 @@ class SQLiteDocumentStore(DocumentStorePort):
         ).fetchone()
         return _row_to_search_row(row) if row else None
 
+    def get_chunks(self, chunk_ids: list[str]) -> list[ChunkSearchRow]:
+        if not chunk_ids:
+            return []
+        placeholders = ", ".join("?" for _ in chunk_ids)
+        rows = self._conn.execute(
+            f"""
+            SELECT
+              c.id, c.document_id, c.repository_id, c.path, c.commit_sha, c.heading_path,
+              c.line_start, c.line_end, c.content, c.content_hash, c.token_count, c.metadata_json, c.embedding_id,
+              d.title,
+              r.project_path AS project_path, r.host, r.default_branch, r.web_url,
+              0.0 AS rank
+            FROM chunks c
+            JOIN documents d ON d.id = c.document_id
+            JOIN repositories r ON r.id = c.repository_id
+            WHERE c.id IN ({placeholders})
+            """,
+            chunk_ids,
+        ).fetchall()
+        by_id = {row["id"]: _row_to_search_row(row) for row in rows}
+        return [by_id[chunk_id] for chunk_id in chunk_ids if chunk_id in by_id]
+
+    def list_chunk_ids_for_document_path(self, repository_id: str, file_path: str) -> list[str]:
+        normalized = normalize_posix_path(file_path)
+        rows = self._conn.execute(
+            "SELECT id FROM chunks WHERE repository_id = ? AND path = ?",
+            (repository_id, normalized),
+        ).fetchall()
+        return [row["id"] for row in rows]
+
     def list_recent_changes(self, days: int, project: str | None, limit: int) -> list[dict[str, Any]]:
         cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
         conditions = ["(d.last_commit_at IS NULL OR d.last_commit_at >= ?)"]

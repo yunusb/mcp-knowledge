@@ -33,10 +33,13 @@ index:
   chunkOverlapTokens: 100
   minChunkTokens: 80
   keywordSearch: true
-  semanticSearch: false
+  semanticSearch: true
+  vectorStore:
+    provider: "sqlite-vec"
   embedding:
-    provider: "disabled"
-    model: "all-MiniLM-L6-v2"
+    provider: "hashing"
+    model: "hashing-384"
+    dimension: 384
   rerank:
     enabled: false
 

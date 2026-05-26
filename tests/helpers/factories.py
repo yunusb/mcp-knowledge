@@ -19,11 +19,12 @@ from company_kb_mcp.domain.models import (
     SecurityConfig,
     SparseCheckoutConfig,
     SyncConfig,
+    VectorStoreConfig,
 )
 from company_kb_mcp.domain.utils import sha256
 
 
-def make_config(tmp_path: Path, *, auth_mode: str = "ssh-agent") -> CompanyKbConfig:
+def make_config(tmp_path: Path, *, auth_mode: str = "ssh-agent", semantic_search: bool = False) -> CompanyKbConfig:
     return CompanyKbConfig(
         gitlab=GitLabConfig(base_url="https://gitlab.example.com", auth=AuthConfig(mode=auth_mode)),  # type: ignore[arg-type]
         repositories=RepositoriesConfig(
@@ -34,7 +35,11 @@ def make_config(tmp_path: Path, *, auth_mode: str = "ssh-agent") -> CompanyKbCon
             cache_dir=str(tmp_path / "repos"),
             sparse_checkout=SparseCheckoutConfig(enabled=False),
         ),
-        index=IndexConfig(data_dir=str(tmp_path / "index")),
+        index=IndexConfig(
+            data_dir=str(tmp_path / "index"),
+            semantic_search=semantic_search,
+            vector_store=VectorStoreConfig(provider="sqlite-vec"),
+        ),
         security=SecurityConfig(redact_secrets=True, max_returned_chars=12000),
         logging=LoggingConfig(level="error", log_file=str(tmp_path / "company-kb.log")),
     )

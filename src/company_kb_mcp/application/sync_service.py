@@ -23,9 +23,11 @@ from company_kb_mcp.domain.utils import (
     slug_host,
 )
 from company_kb_mcp.ports.document_store import DocumentStorePort
+from company_kb_mcp.ports.embedding import EmbeddingProviderPort
 from company_kb_mcp.ports.git_runner import GitRunnerPort
 from company_kb_mcp.ports.gitlab_catalog import GitLabCatalogPort
 from company_kb_mcp.ports.markdown_indexer import MarkdownIndexerPort
+from company_kb_mcp.ports.vector_index import EmbeddedChunk, VectorIndexPort
 
 
 class SyncService:
@@ -36,6 +38,8 @@ class SyncService:
         store: DocumentStorePort,
         git: GitRunnerPort,
         indexer: MarkdownIndexerPort,
+        embedding_provider: EmbeddingProviderPort,
+        vector_index: VectorIndexPort,
         logger: Logger,
     ) -> None:
         self._config = config
@@ -43,6 +47,8 @@ class SyncService:
         self._store = store
         self._git = git
         self._indexer = indexer
+        self._embedding_provider = embedding_provider
+        self._vector_index = vector_index
         self._logger = logger
         self._locks = LockManager()
 
@@ -207,6 +213,7 @@ class SyncService:
             if not is_markdown_path(file_path) or self._excluded_path(file_path):
                 continue
             if changed["status"].startswith("D"):
+                self._vector_index.delete(self._store.list_chunk_ids_for_document_path(repo.id, file_path))
                 self._store.delete_document_by_path(repo.id, file_path)
                 files_deleted += 1
                 continue
@@ -233,9 +240,28 @@ class SyncService:
                 commit_sha=commit_sha,
                 parsed=parsed,
             )
+            self._vector_index.delete(self._store.list_chunk_ids_for_document_path(repo.id, file_path))
             self._store.replace_document(document, chunks)
+            self._upsert_vectors(chunks)
             files_indexed += 1
         return files_indexed, files_deleted
+
+    def _upsert_vectors(self, chunks) -> None:
+        if not self._config.index.semantic_search:
+            return
+        if not self._vector_index.is_enabled() or not self._embedding_provider.is_enabled():
+            return
+        embeddings = self._embedding_provider.embed_documents([chunk.content for chunk in chunks])
+        embedded = [
+            EmbeddedChunk(
+                chunk_id=chunk.id,
+                content_hash=chunk.content_hash,
+                model=self._embedding_provider.model,
+                embedding=embedding,
+            )
+            for chunk, embedding in zip(chunks, embeddings, strict=True)
+        ]
+        self._vector_index.upsert(embedded)
 
     def _changed_markdown_files(self, repo_path: str, old_sha: str, new_sha: str) -> list[dict[str, str]]:
         try:

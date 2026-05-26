@@ -16,6 +16,7 @@ from company_kb_mcp.domain.models import (
 from company_kb_mcp.domain.security import redact_secrets
 from company_kb_mcp.domain.utils import truncate
 from company_kb_mcp.ports.document_store import DocumentStorePort
+from company_kb_mcp.ports.embedding import EmbeddingProviderPort
 from company_kb_mcp.ports.vector_index import VectorIndexPort
 
 UNTRUSTED_PREFIX = (
@@ -41,10 +42,17 @@ class SearchResponse:
 
 
 class RetrievalService:
-    def __init__(self, config: CompanyKbConfig, store: DocumentStorePort, vector_index: VectorIndexPort) -> None:
+    def __init__(
+        self,
+        config: CompanyKbConfig,
+        store: DocumentStorePort,
+        vector_index: VectorIndexPort,
+        embedding_provider: EmbeddingProviderPort,
+    ) -> None:
         self._config = config
         self._store = store
         self._vector_index = vector_index
+        self._embedding_provider = embedding_provider
 
     def search(
         self,
@@ -62,8 +70,8 @@ class RetrievalService:
             _row_to_result(self._config, row, _score_from_rank(row.rank, index))
             for index, row in enumerate(keyword_rows)
         ]
-        semantic_results: list[SearchResult] = []
-        semantic_used = False
+        semantic_results = self._semantic_search(query, effective_filters, safe_limit * 3, search_mode)
+        semantic_used = len(semantic_results) > 0
 
         merged = _merge_results(keyword_results, semantic_results)[:safe_limit]
         return SearchResponse(
@@ -84,6 +92,31 @@ class RetrievalService:
             "content": f"{UNTRUSTED_PREFIX}\n\n{truncate(content, self._config.security.max_returned_chars)}",
             "redactionsApplied": redacted.redactions_applied if redacted else False,
         }
+
+    def _semantic_search(
+        self,
+        query: str,
+        filters: SearchFilters,
+        limit: int,
+        search_mode: SearchMode,
+    ) -> list[SearchResult]:
+        if search_mode not in {"semantic", "hybrid"}:
+            return []
+        if not self._config.index.semantic_search:
+            return []
+        if not self._vector_index.is_enabled() or not self._embedding_provider.is_enabled():
+            return []
+        query_embedding = self._embedding_provider.embed_query(query)
+        hits = self._vector_index.search(query_embedding, filters, limit)
+        if not hits:
+            return []
+        rows = self._store.get_chunks([hit.chunk_id for hit in hits])
+        rows_by_id = {row.id: row for row in rows}
+        return [
+            _row_to_result(self._config, rows_by_id[hit.chunk_id], hit.score)
+            for hit in hits
+            if hit.chunk_id in rows_by_id
+        ]
 
 
 def _row_to_result(config: CompanyKbConfig, row: Any, score: float) -> SearchResult:

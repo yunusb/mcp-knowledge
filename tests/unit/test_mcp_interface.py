@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from company_kb_mcp.adapters.embedding.disabled import DisabledEmbeddingProvider
 from company_kb_mcp.adapters.vector.disabled import DisabledVectorIndex
 from company_kb_mcp.application.container import AppContainer
 from company_kb_mcp.application.retrieval_service import RetrievalService
@@ -26,8 +27,10 @@ def test_mcp_helpers_status_filters_and_open_document(tmp_path: Path) -> None:
         logger=None,  # type: ignore[arg-type]
         gitlab=FakeGitLab(),  # type: ignore[arg-type]
         store=store,
-        retrieval=RetrievalService(config, store, DisabledVectorIndex()),
+        retrieval=RetrievalService(config, store, DisabledVectorIndex(), DisabledEmbeddingProvider()),
         sync=FakeSync(),  # type: ignore[arg-type]
+        embedding_provider=DisabledEmbeddingProvider(),
+        vector_index=DisabledVectorIndex(),
     )
 
     status = _status(container)

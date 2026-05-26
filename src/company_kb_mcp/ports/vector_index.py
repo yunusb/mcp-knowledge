@@ -10,6 +10,7 @@ from company_kb_mcp.domain.models import SearchFilters, VectorHit
 class EmbeddedChunk:
     chunk_id: str
     content_hash: str
+    model: str
     embedding: list[float]
 
 

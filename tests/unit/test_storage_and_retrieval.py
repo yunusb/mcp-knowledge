@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from company_kb_mcp.adapters.embedding.disabled import DisabledEmbeddingProvider
 from company_kb_mcp.adapters.vector.disabled import DisabledVectorIndex
 from company_kb_mcp.application.retrieval_service import RetrievalService
 from company_kb_mcp.domain.models import SearchFilters
@@ -26,7 +27,7 @@ def test_retrieval_redacts_and_returns_source_citations(tmp_path) -> None:
         "# Production rollback\n\npassword: should-not-leak\nRun helm rollback service-x.",
         tmp_path=tmp_path,
     )
-    retrieval = RetrievalService(config, store, DisabledVectorIndex())
+    retrieval = RetrievalService(config, store, DisabledVectorIndex(), DisabledEmbeddingProvider())
 
     response = retrieval.search(query="helm rollback", limit=5)
 
