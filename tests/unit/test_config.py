@@ -33,6 +33,8 @@ index:
     assert config.sync.cache_dir.startswith(str(Path.home()))
     assert config.index.keyword_search is True
     assert config.index.semantic_search is False
+    assert config.index.embedding.provider == "fastembed"
+    assert config.index.embedding.model == "BAAI/bge-small-en-v1.5"
 
 
 def test_missing_config_reports_safe_error(tmp_path: Path) -> None:

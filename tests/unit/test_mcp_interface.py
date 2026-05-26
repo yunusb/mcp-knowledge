@@ -63,6 +63,34 @@ def test_mcp_helpers_status_filters_and_open_document(tmp_path: Path) -> None:
     store.close()
 
 
+def test_container_selects_fastembed_provider_without_downloading(monkeypatch, tmp_path: Path) -> None:
+    from company_kb_mcp.application.container import _embedding_provider
+    from company_kb_mcp.domain.models import EmbeddingConfig, IndexConfig
+
+    class FakeFastEmbedProvider:
+        def __init__(self, **kwargs) -> None:
+            self.kwargs = kwargs
+
+    monkeypatch.setattr("company_kb_mcp.application.container.FastEmbedProvider", FakeFastEmbedProvider)
+    config = make_config(tmp_path)
+    config = config.__class__(
+        **{
+            **config.__dict__,
+            "index": IndexConfig(
+                data_dir=config.index.data_dir,
+                semantic_search=True,
+                embedding=EmbeddingConfig(provider="fastembed", model="fake/model", dimension=3),
+                vector_store=config.index.vector_store,
+            ),
+        }
+    )
+
+    provider = _embedding_provider(config)
+
+    assert provider.kwargs["model"] == "fake/model"
+    assert provider.kwargs["dimension"] == 3
+
+
 def test_mcp_safe_wraps_errors_and_server_registers(tmp_path: Path) -> None:
     config_path = tmp_path / "config.yaml"
     config_path.write_text(

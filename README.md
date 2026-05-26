@@ -102,9 +102,9 @@ See `config.example.yaml` for all options.
 
 ## Current MVP Limitations
 
-- The default vector path uses `sqlite-vec` plus a deterministic hashing embedding provider.
-  This keeps the first local semantic-search slice lightweight and persistent, but it is not a neural embedding model.
-  A real local embedding model or TurboVec adapter can be added behind the same ports without changing MCP tools.
+- The default vector path uses `sqlite-vec` plus FastEmbed with `BAAI/bge-small-en-v1.5`.
+  The `hashing` provider remains available for tests and zero-download development.
+  A TurboVec adapter can be added behind the same ports without changing MCP tools.
 - Production keychain and OAuth auth modes return clear unsupported-mode errors until implemented.
 - The first implementation uses explicit allowlists as the safest discovery mode.
 - `company_kb_open_doc` reads the current local cache; historical commit checkout is not implemented.

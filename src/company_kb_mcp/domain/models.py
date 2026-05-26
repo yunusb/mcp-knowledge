@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 AuthMode = Literal["env", "token-from-keychain", "oauth", "ssh-agent"]
 DiscoveryMode = Literal["explicit", "groups"]
-EmbeddingProvider = Literal["hashing", "local", "openai", "azure-openai", "disabled"]
+EmbeddingProvider = Literal["fastembed", "hashing", "local", "openai", "azure-openai", "disabled"]
 LogLevel = Literal["debug", "info", "warn", "error"]
 SearchMode = Literal["hybrid", "keyword", "semantic"]
 SyncScope = Literal["all", "changed", "project"]
@@ -59,8 +59,8 @@ class SyncConfig:
 
 @dataclass(frozen=True)
 class EmbeddingConfig:
-    provider: EmbeddingProvider = "hashing"
-    model: str = "hashing-384"
+    provider: EmbeddingProvider = "fastembed"
+    model: str = "BAAI/bge-small-en-v1.5"
     dimension: int = 384
 
 

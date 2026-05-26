@@ -85,8 +85,8 @@ class SyncConfigModel(BaseModel):
 
 
 class EmbeddingConfigModel(BaseModel):
-    provider: str = "hashing"
-    model: str = "hashing-384"
+    provider: str = "fastembed"
+    model: str = "BAAI/bge-small-en-v1.5"
     dimension: int = 384
 
 

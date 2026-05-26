@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from company_kb_mcp.adapters.config.loader import load_config, load_config_or_default_for_status
 from company_kb_mcp.adapters.embedding.disabled import DisabledEmbeddingProvider
+from company_kb_mcp.adapters.embedding.fastembed import FastEmbedProvider
 from company_kb_mcp.adapters.embedding.hashing import HashingEmbeddingProvider
 from company_kb_mcp.adapters.git.runner import SubprocessGitRunner
 from company_kb_mcp.adapters.gitlab.client import GitLabClient
@@ -69,6 +70,12 @@ def _embedding_provider(config: CompanyKbConfig) -> EmbeddingProviderPort:
         return HashingEmbeddingProvider(
             dimension=config.index.embedding.dimension,
             model=config.index.embedding.model,
+        )
+    if config.index.embedding.provider == "fastembed":
+        return FastEmbedProvider(
+            dimension=config.index.embedding.dimension,
+            model=config.index.embedding.model,
+            cache_dir=config.index.data_dir,
         )
     return DisabledEmbeddingProvider()
 
