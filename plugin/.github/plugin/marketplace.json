@@ -1,0 +1,12 @@
+{
+  "plugins": [
+    {
+      "name": "company-kb",
+      "displayName": "Company Knowledge Base",
+      "description": "Search and cite company Markdown documentation stored in GitLab repositories.",
+      "version": "0.1.0",
+      "publisher": "Company Engineering Platform",
+      "repository": "https://gitlab.example.com/platform/company-kb-copilot-plugin"
+    }
+  ]
+}

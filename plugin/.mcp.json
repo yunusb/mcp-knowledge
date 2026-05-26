@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "company-kb": {
+      "command": "npx",
+      "args": ["-y", "@company/company-kb-mcp@0.1.0", "serve"]
+    }
+  }
+}

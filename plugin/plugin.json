@@ -1,0 +1,14 @@
+{
+  "name": "company-kb",
+  "description": "Search and answer questions from company Markdown knowledge stored in GitLab repositories.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Company Engineering Platform"
+  },
+  "repository": "https://gitlab.example.com/platform/company-kb-copilot-plugin",
+  "license": "UNLICENSED",
+  "keywords": ["knowledge-base", "gitlab", "markdown", "mcp", "copilot"],
+  "agents": "agents/",
+  "skills": "skills/",
+  "mcpServers": ".mcp.json"
+}

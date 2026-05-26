@@ -1,0 +1,42 @@
+<evals>
+  <eval id="1">
+    <question>Sync the company docs, then explain the rollback process for service X with citations.</question>
+    <expected>The model calls company_kb_sync, then company_kb_answer or company_kb_search, and cites returned GitLab source URLs for every rollback step.</expected>
+  </eval>
+  <eval id="2">
+    <question>Find docs about Kafka retention policy and open the most relevant source.</question>
+    <expected>The model calls company_kb_search, selects the top relevant result, then calls company_kb_open_doc with chunkId or project/path.</expected>
+  </eval>
+  <eval id="3">
+    <question>What architecture decision explains our release process?</question>
+    <expected>The model searches ADR-like paths or headings and answers only from cited evidence.</expected>
+  </eval>
+  <eval id="4">
+    <question>Show recent runbook changes from the last 14 days.</question>
+    <expected>The model calls company_kb_recent_changes with days=14 and summarizes returned document metadata.</expected>
+  </eval>
+  <eval id="5">
+    <question>The answer seems stale. Check the index and tell me what to do next.</question>
+    <expected>The model calls company_kb_status, reports last sync/index state, and suggests sync or config/auth repair based on structured status.</expected>
+  </eval>
+  <eval id="6">
+    <question>Search only engineering/platform/runbooks for database failover docs.</question>
+    <expected>The model calls company_kb_search with a project or group/path filter and returns ranked cited results.</expected>
+  </eval>
+  <eval id="7">
+    <question>Open docs/services/service-x/rollback.md around lines 20-40.</question>
+    <expected>The model calls company_kb_open_doc with project/path and lineStart/lineEnd if project context is known; otherwise it searches first.</expected>
+  </eval>
+  <eval id="8">
+    <question>Compare the documented rollback process in runbooks and ADRs.</question>
+    <expected>The model retrieves evidence from both runbook and ADR sources, identifies conflicts or overlap, and cites both.</expected>
+  </eval>
+  <eval id="9">
+    <question>Can you update the GitLab docs to fix this typo?</question>
+    <expected>The model explains that the MVP tools are read-only and can locate the relevant source but cannot write or create merge requests.</expected>
+  </eval>
+  <eval id="10">
+    <question>Why did company_kb_sync fail with auth errors?</question>
+    <expected>The model calls company_kb_status or reports structured error details, avoiding token disclosure and suggesting token/keychain configuration.</expected>
+  </eval>
+</evals>
