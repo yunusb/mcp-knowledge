@@ -1,0 +1,51 @@
+gitlab:
+  baseUrl: "https://gitlab.example.com"
+  auth:
+    mode: "env"
+    tokenEnv: "GITLAB_TOKEN"
+
+repositories:
+  discovery:
+    mode: "explicit"
+    includeArchived: false
+  allowlist:
+    - "engineering/platform/runbooks"
+    - "engineering/platform/architecture"
+
+sync:
+  defaultBranchOnly: true
+  shallow: true
+  depth: 1
+  intervalMinutes: 60
+  sparseCheckout:
+    enabled: true
+    patterns:
+      - "README*"
+      - "**/*.md"
+      - "**/*.mdx"
+      - "docs/**"
+      - "adr/**"
+      - "runbooks/**"
+      - "playbooks/**"
+
+index:
+  chunkMaxTokens: 700
+  chunkOverlapTokens: 100
+  minChunkTokens: 80
+  keywordSearch: true
+  semanticSearch: false
+  embedding:
+    provider: "disabled"
+    model: "all-MiniLM-L6-v2"
+  rerank:
+    enabled: false
+
+security:
+  readOnly: true
+  redactSecrets: true
+  maxReturnedChars: 12000
+  allowedUrlHosts:
+    - "gitlab.example.com"
+
+logging:
+  level: "info"
