@@ -37,6 +37,25 @@ def test_sqlite_lists_and_deletes_repository_content(tmp_path) -> None:
     store.close()
 
 
+def test_sqlite_lists_recent_changes_with_commit_field(tmp_path) -> None:
+    config = make_config(tmp_path)
+    store, _chunk_id = seed_document(config, "# Production rollback\n\nRun helm rollback service-x.", tmp_path=tmp_path)
+
+    changes = store.list_recent_changes(days=3650, project="engineering/platform/runbooks", limit=20)
+
+    assert changes == [
+        {
+            "project": "engineering/platform/runbooks",
+            "path": "docs/rollback.md",
+            "title": "Production rollback",
+            "commit": "abc123",
+            "lastCommitAt": "2026-05-20T10:00:00Z",
+            "url": "https://gitlab.example.com/engineering/platform/runbooks/-/blob/abc123/docs/rollback.md",
+        }
+    ]
+    store.close()
+
+
 def test_retrieval_redacts_and_returns_source_citations(tmp_path) -> None:
     config = make_config(tmp_path)
     store, _chunk_id = seed_document(

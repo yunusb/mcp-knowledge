@@ -205,6 +205,7 @@ async def _run_real_fastembed_mcp_e2e(tmp_path: Path) -> None:
 
 async def _run_real_gitlab_url_e2e(tmp_path: Path) -> None:
     url = os.environ.get("COMPANY_KB_REAL_GITLAB_URL", "https://gitlab.com/gitlab-org/cli")
+    query = os.environ.get("COMPANY_KB_REAL_GITLAB_QUERY", "gitlab cli")
     auth_mode = os.environ.get("COMPANY_KB_REAL_GITLAB_AUTH_MODE", "anonymous")
     token_env = os.environ.get("COMPANY_KB_REAL_GITLAB_TOKEN_ENV")
     config_path = _write_url_e2e_config(tmp_path)
@@ -219,17 +220,85 @@ async def _run_real_gitlab_url_e2e(tmp_path: Path) -> None:
 
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
+        tools = await session.list_tools()
+        tool_names = {tool.name for tool in tools.tools}
+        assert {
+            "company_kb_status",
+            "company_kb_sync_repository",
+            "company_kb_list_repositories",
+            "company_kb_sync",
+            "company_kb_search",
+            "company_kb_open_doc",
+            "company_kb_answer",
+            "company_kb_recent_changes",
+            "company_kb_remove_repository",
+        }.issubset(tool_names)
+
+        initial_status = _tool_payload(await session.call_tool("company_kb_status", {}))
+        assert initial_status["status"] == "ok"
+
         sync = _tool_payload(await session.call_tool("company_kb_sync_repository", tool_args))
         assert sync["sync"]["status"] == "ok", sync
         assert sync["sync"]["repositoriesChecked"] == 1
         assert sync["sync"]["filesIndexed"] > 0
+        assert sync["repository"]["project"]
 
         status = await session.read_resource(AnyUrl("company-kb://index/status"))
         status_payload = json.loads(status.contents[0].text)
         assert status_payload["index"]["documents"] > 0
+        assert status_payload["index"]["chunks"] > 0
 
-        search = _tool_payload(await session.call_tool("company_kb_search", {"query": "gitlab cli", "limit": 5}))
+        listed = _tool_payload(await session.call_tool("company_kb_list_repositories", {}))
+        assert listed["count"] == 1
+        assert listed["repositories"][0]["project"] == sync["repository"]["project"]
+        assert listed["repositories"][0]["documents"] > 0
+        assert listed["repositories"][0]["chunks"] > 0
+
+        search = _tool_payload(await session.call_tool("company_kb_search", {"query": query, "limit": 5}))
         assert search["results"]
+        assert search["results"][0]["source"]["project"] == sync["repository"]["project"]
+        assert search["results"][0]["source"]["path"]
+        assert search["results"][0]["source"]["commit"]
+        assert search["results"][0]["source"]["lineStart"] >= 1
+        assert search["results"][0]["source"]["lineEnd"] >= search["results"][0]["source"]["lineStart"]
+        assert search["results"][0]["source"]["url"].startswith("https://gitlab.com/")
+
+        opened = _tool_payload(
+            await session.call_tool(
+                "company_kb_open_doc",
+                {"chunkId": search["results"][0]["id"], "maxChars": 4000},
+            )
+        )
+        assert opened["document"]["content"]
+        assert opened["document"]["url"].startswith("https://gitlab.com/")
+
+        answer = _tool_payload(await session.call_tool("company_kb_answer", {"question": query, "limit": 3}))
+        assert answer["evidence"]
+        assert answer["evidence"][0]["source"]["project"] == sync["repository"]["project"]
+
+        recent = _tool_payload(
+            await session.call_tool(
+                "company_kb_recent_changes",
+                {"days": 3650, "project": sync["repository"]["project"], "limit": 10},
+            )
+        )
+        assert "changes" in recent, recent
+        assert recent["changes"]
+
+        refresh = _tool_payload(await session.call_tool("company_kb_sync", {}))
+        assert refresh["status"] == "ok", refresh
+        assert refresh["repositoriesChecked"] == 1
+
+        removed = _tool_payload(
+            await session.call_tool("company_kb_remove_repository", {"project": sync["repository"]["project"]})
+        )
+        assert removed["removed"] is True
+
+        listed_after_remove = _tool_payload(await session.call_tool("company_kb_list_repositories", {}))
+        assert listed_after_remove["count"] == 0
+
+        search_after_remove = _tool_payload(await session.call_tool("company_kb_search", {"query": query, "limit": 5}))
+        assert search_after_remove["results"] == []
 
 
 async def _assert_real_mcp_flow(session: ClientSession, *, repo_url: str) -> None:

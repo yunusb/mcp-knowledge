@@ -315,7 +315,7 @@ class SQLiteDocumentStore(DocumentStorePort):
         params.append(limit)
         rows = self._conn.execute(
             f"""
-            SELECT r.project_path AS project, d.path, d.title, d.commit_sha AS commit,
+            SELECT r.project_path AS project, d.path, d.title, d.commit_sha AS commit_sha,
                    d.last_commit_at AS last_commit_at,
                    d.canonical_url AS url
             FROM documents d
@@ -331,7 +331,7 @@ class SQLiteDocumentStore(DocumentStorePort):
                 "project": row["project"],
                 "path": row["path"],
                 "title": row["title"],
-                "commit": row["commit"],
+                "commit": row["commit_sha"],
                 "lastCommitAt": row["last_commit_at"],
                 "url": row["url"],
             }

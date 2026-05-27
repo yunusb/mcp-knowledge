@@ -45,6 +45,7 @@ branch = true
 source = ["src/company_kb_mcp"]
 
 [tool.coverage.report]
+fail_under = 80
 show_missing = true
 skip_covered = true
 exclude_also = [
