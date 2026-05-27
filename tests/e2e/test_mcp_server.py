@@ -1,14 +1,25 @@
 from __future__ import annotations
 
 import json
+import os
+import sqlite3
+import threading
+import urllib.parse
+from collections.abc import Iterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import anyio
+import pytest
+from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from pydantic import AnyUrl
 
-from mcp import ClientSession, StdioServerParameters
-from tests.helpers.factories import make_config, seed_document
+from tests.helpers.factories import create_git_repo, make_config, seed_document
+
+PROJECT_PATH = "engineering/platform/runbooks"
 
 
 def test_mcp_stdio_lists_tools_searches_and_reads_resource(tmp_path: Path) -> None:
@@ -59,3 +70,170 @@ logging:
         status = await session.read_resource(AnyUrl("company-kb://index/status"))
         status_payload = json.loads(status.contents[0].text)
         assert status_payload["index"]["documents"] == 1
+
+
+@pytest.mark.real_e2e
+@pytest.mark.skipif(
+    os.environ.get("COMPANY_KB_RUN_REAL_E2E") != "1",
+    reason="set COMPANY_KB_RUN_REAL_E2E=1 to run the real FastEmbed MCP e2e test",
+)
+def test_mcp_sync_and_semantic_search_with_real_fastembed(tmp_path: Path) -> None:
+    anyio.run(_run_real_fastembed_mcp_e2e, tmp_path)
+
+
+async def _run_real_fastembed_mcp_e2e(tmp_path: Path) -> None:
+    origin = tmp_path / "origin"
+    create_git_repo(
+        origin,
+        "\n".join(
+            [
+                "# Production rollback",
+                "",
+                "Service X recovery after a failed release uses Helm rollback to restore the previous stable revision.",
+                "Confirm health checks after the rollback completes.",
+            ]
+        ),
+    )
+    index_dir = tmp_path / "index"
+
+    with _gitlab_stub(origin) as base_url:
+        config_path = _write_real_e2e_config(tmp_path, base_url)
+        params = StdioServerParameters(
+            command="uv",
+            args=["run", "company-kb-mcp", "serve", "--config", str(config_path)],
+            cwd=Path.cwd(),
+        )
+        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+            await session.initialize()
+            await _assert_real_mcp_flow(session)
+
+    with sqlite3.connect(index_dir / "company-kb.sqlite") as conn:
+        assert conn.execute("SELECT COUNT(*) FROM vector_embeddings").fetchone()[0] > 0
+
+
+async def _assert_real_mcp_flow(session: ClientSession) -> None:
+    status = _tool_payload(await session.call_tool("company_kb_status", {}))
+    assert status["status"] == "ok"
+    assert status["gitlab"]["authenticated"] is True
+
+    sync = _tool_payload(await session.call_tool("company_kb_sync", {"force": True}))
+    assert sync["status"] == "ok", sync
+    assert sync["repositoriesChecked"] == 1
+    assert sync["filesIndexed"] == 1
+
+    search = _tool_payload(
+        await session.call_tool(
+            "company_kb_search",
+            {
+                "query": "How do I recover service x after a failed release?",
+                "limit": 3,
+                "searchMode": "semantic",
+            },
+        )
+    )
+    assert search["semanticSearchUsed"] is True
+    assert search["results"]
+    assert search["results"][0]["source"]["project"] == PROJECT_PATH
+    assert search["results"][0]["source"]["path"] == "docs/rollback.md"
+    assert search["results"][0]["source"]["commit"]
+    assert "#L" in search["results"][0]["source"]["url"]
+
+    opened = _tool_payload(
+        await session.call_tool("company_kb_open_doc", {"chunkId": search["results"][0]["id"], "maxChars": 4000})
+    )
+    assert "Helm rollback" in opened["document"]["content"]
+
+
+def _tool_payload(result: Any) -> dict[str, Any]:
+    return json.loads(result.content[0].text)
+
+
+def _write_real_e2e_config(tmp_path: Path, base_url: str) -> Path:
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        f"""
+gitlab:
+  baseUrl: {base_url}
+  auth:
+    mode: ssh-agent
+repositories:
+  allowlist:
+    - {PROJECT_PATH}
+sync:
+  cacheDir: {tmp_path / "repos"}
+  shallow: true
+  depth: 1
+  sparseCheckout:
+    enabled: false
+index:
+  dataDir: {tmp_path / "index"}
+  keywordSearch: true
+  semanticSearch: true
+  embedding:
+    provider: fastembed
+    model: BAAI/bge-small-en-v1.5
+    dimension: 384
+  vectorStore:
+    provider: sqlite-vec
+logging:
+  level: error
+  logFile: {tmp_path / "server.log"}
+""",
+        encoding="utf-8",
+    )
+    return config_path
+
+
+@contextmanager
+def _gitlab_stub(origin: Path) -> Iterator[str]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _GitLabStubHandler)
+    server.project_path = PROJECT_PATH
+    server.origin = origin
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        yield f"http://{host}:{port}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+class _GitLabStubHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/v4/user":
+            self._send_json({"username": "company-kb-e2e"})
+            return
+
+        project_prefix = "/api/v4/projects/"
+        if parsed.path.startswith(project_prefix):
+            requested_project = urllib.parse.unquote(parsed.path[len(project_prefix) :])
+            if requested_project == self.server.project_path:
+                base_url = f"http://{self.server.server_address[0]}:{self.server.server_address[1]}"
+                self._send_json(
+                    {
+                        "id": 1,
+                        "path_with_namespace": self.server.project_path,
+                        "default_branch": "main",
+                        "http_url_to_repo": str(self.server.origin),
+                        "web_url": f"{base_url}/{self.server.project_path}",
+                        "archived": False,
+                    }
+                )
+                return
+
+        self.send_response(404)
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:
+        return None
+
+    def _send_json(self, payload: dict[str, object]) -> None:
+        raw = json.dumps(payload).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)

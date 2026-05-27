@@ -52,10 +52,14 @@ uv run pytest
 uv run pytest tests/unit
 uv run pytest tests/integration
 uv run pytest tests/e2e
+COMPANY_KB_RUN_REAL_E2E=1 uv run pytest tests/e2e -m real_e2e
 uv run pytest --cov=src/company_kb_mcp --cov-report=term --cov-report=xml
 ```
 
-The e2e test starts the real MCP server over stdio, lists tools, calls search, and reads an MCP resource.
+The default e2e test starts the real MCP server over stdio, lists tools, calls search, and reads an MCP resource.
+The `real_e2e` test is opt-in because it runs the full local pipeline with a GitLab API stub, real git clone,
+Markdown indexing, FastEmbed, persisted `sqlite-vec` vectors, and MCP semantic search. First run may download model
+weights into the configured index directory.
 
 Pre-commit replaces Husky:
 

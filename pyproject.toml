@@ -35,6 +35,9 @@ build-backend = "uv_build"
 addopts = "-q"
 testpaths = ["tests"]
 pythonpath = [".", "src"]
+markers = [
+  "real_e2e: exercises the real MCP server with git sync, FastEmbed, and sqlite-vec; may download model weights",
+]
 
 [tool.coverage.run]
 branch = true
