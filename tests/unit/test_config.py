@@ -13,8 +13,8 @@ def test_load_config_applies_defaults_and_expands_paths(tmp_path: Path) -> None:
 gitlab:
   baseUrl: https://gitlab.example.com
 repositories:
-  allowlist:
-    - engineering/platform/runbooks
+  exclude:
+    - deprecated/**
 sync:
   cacheDir: ~/company-kb-test/repos
 index:
@@ -28,7 +28,7 @@ index:
     assert config.gitlab.base_url == "https://gitlab.example.com"
     assert config.gitlab.auth.mode == "anonymous"
     assert config.gitlab.auth.token_env == "GITLAB_TOKEN"
-    assert config.repositories.allowlist == ["engineering/platform/runbooks"]
+    assert config.repositories.exclude == ["deprecated/**"]
     assert config.sync.cache_dir.startswith(str(Path.home()))
     assert config.index.keyword_search is True
     assert config.index.semantic_search is False
@@ -42,7 +42,7 @@ def test_missing_config_reports_safe_error(tmp_path: Path) -> None:
     assert config.gitlab.base_url == "https://gitlab.com"
     assert config.gitlab.auth.mode == "anonymous"
     assert config.gitlab.auth.token_env == "GITLAB_TOKEN"
-    assert config.repositories.allowlist == []
+    assert config.repositories.exclude == []
     assert config.config_path.endswith("missing.yaml")
 
 

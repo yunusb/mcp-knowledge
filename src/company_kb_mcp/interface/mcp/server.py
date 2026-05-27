@@ -41,9 +41,9 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
 
     @server.tool(
         description=(
-            "Synchronize approved GitLab documentation repositories into the local read-only cache and update the "
-            "Markdown index. Use this before answering when the user asks for fresh docs; normal search does not "
-            "require a full sync."
+            "Synchronize repositories that have already been added to the local RAG cache and update the Markdown "
+            "index. Use this before answering when the user asks for fresh docs; normal search does not require a "
+            "full sync."
         )
     )
     def company_kb_sync(scope: str = "changed", project: str | None = None, force: bool = False) -> dict[str, Any]:
@@ -60,7 +60,7 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
         url: str,
         authMode: str | None = None,
         tokenEnv: str | None = None,
-        force: bool = True,
+        force: bool = False,
     ) -> dict[str, Any]:
         return _safe(
             lambda: deps.sync_repository_url(
@@ -73,9 +73,31 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
 
     @server.tool(
         description=(
-            "Search approved company Markdown documentation and return ranked snippets with stable GitLab citations. "
-            "Use this for discovery questions, finding runbooks, locating ADRs, or collecting evidence before "
-            "answering."
+            "List GitLab repositories that have been synchronized into the local RAG cache, including their local "
+            "index counts and last sync metadata."
+        )
+    )
+    def company_kb_list_repositories() -> dict[str, Any]:
+        return _safe(lambda: deps.list_synced_repositories())
+
+    @server.tool(
+        description=(
+            "Remove one synchronized GitLab repository from the local RAG system. This deletes local index entries, "
+            "vectors, and by default the local cached clone. It never writes to GitLab."
+        )
+    )
+    def company_kb_remove_repository(
+        project: str | None = None,
+        url: str | None = None,
+        deleteCache: bool = True,
+    ) -> dict[str, Any]:
+        return _safe(lambda: deps.remove_repository(project=project, url=url, delete_cache=deleteCache))
+
+    @server.tool(
+        description=(
+            "Search synchronized company Markdown documentation and return ranked snippets with stable GitLab "
+            "citations. Use this for discovery questions, finding runbooks, locating ADRs, or collecting evidence "
+            "before answering."
         )
     )
     def company_kb_search(
@@ -211,7 +233,8 @@ def _status(deps: AppContainer) -> dict[str, Any]:
             "message": auth.get("message"),
         },
         "repositories": {
-            "configured": len(deps.config.repositories.allowlist),
+            "configured": 0,
+            "synchronized": counts["repositories"],
             "cloned": counts["cloned"],
             "lastSyncAt": counts["lastSyncAt"],
         },

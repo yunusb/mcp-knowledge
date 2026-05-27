@@ -20,6 +20,23 @@ def test_sqlite_keyword_search_returns_cited_rows(tmp_path) -> None:
     store.close()
 
 
+def test_sqlite_lists_and_deletes_repository_content(tmp_path) -> None:
+    config = make_config(tmp_path)
+    store, chunk_id = seed_document(config, "# Production rollback\n\nRun helm rollback service-x.", tmp_path=tmp_path)
+
+    summaries = store.list_repository_summaries()
+    chunk_ids = store.list_chunk_ids_for_repository(summaries[0]["id"])
+    store.delete_repository(summaries[0]["id"])
+
+    assert summaries[0]["project"] == "engineering/platform/runbooks"
+    assert summaries[0]["documents"] == 1
+    assert summaries[0]["chunks"] == 1
+    assert chunk_ids == [chunk_id]
+    assert store.list_repositories() == []
+    assert store.get_chunk(chunk_id) is None
+    store.close()
+
+
 def test_retrieval_redacts_and_returns_source_citations(tmp_path) -> None:
     config = make_config(tmp_path)
     store, _chunk_id = seed_document(

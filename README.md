@@ -6,7 +6,7 @@ The MVP is read-only:
 
 - pulls public GitLab repositories anonymously;
 - uses `GITLAB_TOKEN` automatically when it is present for private repositories;
-- can still sync configured project allowlists for managed deployments;
+- remembers synchronized repositories in the local index so they can be refreshed, listed, or removed;
 - clones or updates shallow local repository mirrors;
 - indexes Markdown and MDX files into SQLite + FTS5;
 - persists optional local vectors with `sqlite-vec`;
@@ -54,6 +54,8 @@ uv run company-kb-mcp serve --config ~/.company-kb/config.yaml
 company-kb-mcp serve --config /path/to/config.yaml
 company-kb-mcp sync --config /path/to/config.yaml
 company-kb-mcp sync-url --url https://gitlab.com/gitlab-org/cli
+company-kb-mcp list
+company-kb-mcp remove --url https://gitlab.com/gitlab-org/cli
 company-kb-mcp status --config /path/to/config.yaml
 ```
 
@@ -93,6 +95,8 @@ Configured hooks enforce Conventional Commits, run unit tests before each commit
 - `company_kb_sync`: read-only clone/pull and incremental Markdown indexing.
 - `company_kb_sync_repository`: clone and index one GitLab repository by URL. Defaults to `GITLAB_TOKEN` when set,
   otherwise anonymous.
+- `company_kb_list_repositories`: list repositories currently present in the local RAG cache.
+- `company_kb_remove_repository`: remove one repository from the local RAG cache and vector index.
 - `company_kb_search`: hybrid keyword/vector search with project/path filters and citations.
 - `company_kb_open_doc`: open a chunk or exact source line range.
 - `company_kb_answer`: evidence pack for Copilot synthesis.
@@ -128,23 +132,21 @@ Config is optional for ad hoc MCP usage. Call `company_kb_sync_repository` with 
 
 ```json
 {
-  "url": "https://gitlab.com/gitlab-org/cli",
-  "force": true
+  "url": "https://gitlab.com/gitlab-org/cli"
 }
 ```
 
 Use `authMode: "env"` plus `tokenEnv: "GITLAB_TOKEN"` only when you need to override the default. Token values should
 stay in the environment, never in MCP tool arguments.
 
-Repository allowlists remain available for managed deployments and can use either GitLab project paths or URLs from the
-configured GitLab host:
+Repositories are added explicitly by MCP or CLI URL sync. Existing synchronized repositories can be refreshed together:
 
-```yaml
-repositories:
-  allowlist:
-    - "gitlab-org/cli"
-    - "https://gitlab.com/gitlab-org/gitlab-runner"
+```bash
+company-kb-mcp sync
 ```
+
+Set `sync.autoSyncOnStartup: true` or `COMPANY_KB_AUTO_SYNC_ON_STARTUP=1` to refresh synchronized repositories when the
+MCP server starts.
 
 ## Current MVP Limitations
 

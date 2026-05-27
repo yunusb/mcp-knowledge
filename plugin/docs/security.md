@@ -2,7 +2,7 @@
 
 The MVP server is read-only. It does not push commits, update files, create branches, or create merge requests.
 
-The server indexes only configured allowlist projects or projects discovered from configured groups after allowlist/exclude filtering. Cache and index directories are per OS user.
+The server indexes repositories the local user explicitly adds by URL. Cache and index directories are per OS user.
 
 Token and secret handling:
 

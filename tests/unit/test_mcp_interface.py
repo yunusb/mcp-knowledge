@@ -4,7 +4,7 @@ from pathlib import Path
 
 from company_kb_mcp.adapters.embedding.disabled import DisabledEmbeddingProvider
 from company_kb_mcp.adapters.vector.disabled import DisabledVectorIndex
-from company_kb_mcp.application.container import AppContainer
+from company_kb_mcp.application.container import AppContainer, build_container
 from company_kb_mcp.application.retrieval_service import RetrievalService
 from company_kb_mcp.domain.models import SecurityConfig
 from company_kb_mcp.interface.mcp.server import _filters, _open_document, _safe, _status, create_mcp_server
@@ -152,7 +152,7 @@ def test_container_sync_repository_url_builds_transient_gitlab_config(monkeypatc
     assert result["repository"]["project"] == "engineering/platform/runbooks"
     assert result["repository"]["authMode"] == "anonymous"
     assert captured["gitlab_config"].gitlab.base_url == "https://gitlab.example.com"
-    assert captured["sync_config"].repositories.allowlist == ["engineering/platform/runbooks"]
+    assert captured["sync_config"].repositories.exclude == []
     assert captured["sync_args"] == {
         "scope": "project",
         "project": "engineering/platform/runbooks",
@@ -264,6 +264,73 @@ def test_container_sync_repository_url_enforces_allowed_hosts(tmp_path: Path) ->
     assert result["error"]["code"] == "GITLAB_HOST_NOT_ALLOWED"
 
 
+def test_container_lists_and_removes_synced_repository(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    store, chunk_id = seed_document(config, "# Rollback\n\nRun helm rollback.", tmp_path=tmp_path)
+
+    class FakeVectorIndex(DisabledVectorIndex):
+        def __init__(self) -> None:
+            self.deleted = []
+
+        def delete(self, chunk_ids):
+            self.deleted.extend(chunk_ids)
+
+    vector_index = FakeVectorIndex()
+    container = AppContainer(
+        config=config,
+        logger=None,  # type: ignore[arg-type]
+        gitlab=FakeGitLab(),  # type: ignore[arg-type]
+        store=store,
+        retrieval=RetrievalService(config, store, vector_index, DisabledEmbeddingProvider()),
+        sync=FakeSync(),  # type: ignore[arg-type]
+        embedding_provider=DisabledEmbeddingProvider(),
+        vector_index=vector_index,
+    )
+
+    listed = container.list_synced_repositories()
+    removed = container.remove_repository(project="engineering/platform/runbooks", delete_cache=False)
+
+    assert listed["count"] == 1
+    assert listed["repositories"][0]["project"] == "engineering/platform/runbooks"
+    assert removed["removed"] is True
+    assert removed["chunksRemoved"] == 1
+    assert vector_index.deleted == [chunk_id]
+    assert store.list_repositories() == []
+    store.close()
+
+
+def test_build_container_runs_auto_sync_when_enabled(monkeypatch, tmp_path: Path) -> None:
+    calls = []
+
+    class FakeSyncService:
+        def __init__(self, *args) -> None:
+            pass
+
+        def sync_cached_repositories(self, *, force: bool):
+            calls.append({"force": force})
+
+    monkeypatch.setattr("company_kb_mcp.application.container.SyncService", FakeSyncService)
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        f"""
+sync:
+  cacheDir: {tmp_path / "repos"}
+  autoSyncOnStartup: true
+index:
+  dataDir: {tmp_path / "index"}
+logging:
+  level: error
+  logFile: {tmp_path / "server.log"}
+""",
+        encoding="utf-8",
+    )
+
+    container = build_container(str(config_path))
+
+    assert calls == [{"force": False}]
+    container.close()
+
+
 def test_mcp_safe_wraps_errors_and_server_registers(tmp_path: Path) -> None:
     config_path = tmp_path / "config.yaml"
     config_path.write_text(
@@ -271,7 +338,7 @@ def test_mcp_safe_wraps_errors_and_server_registers(tmp_path: Path) -> None:
 gitlab:
   baseUrl: https://gitlab.example.com
 repositories:
-  allowlist: []
+  exclude: []
 index:
   dataDir: {tmp_path / "index"}
 sync:

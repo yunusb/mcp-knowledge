@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 
 from company_kb_mcp.adapters.config.loader import load_config, load_config_or_default_for_status
@@ -45,7 +47,7 @@ class AppContainer:
         url: str,
         auth_mode: str | None = None,
         token_env: str | None = None,
-        force: bool = True,
+        force: bool = False,
     ) -> dict[str, Any]:
         parsed = parse_gitlab_repository_url(url)
         effective_token_env = token_env or self.config.gitlab.auth.token_env
@@ -69,7 +71,6 @@ class AppContainer:
             ),
             repositories=RepositoriesConfig(
                 discovery=DiscoveryConfig(mode="explicit"),
-                allowlist=[parsed.project_path],
                 exclude=self.config.repositories.exclude,
             ),
         )
@@ -101,6 +102,40 @@ class AppContainer:
             "sync": summary,
         }
 
+    def list_synced_repositories(self) -> dict[str, Any]:
+        repositories = self.store.list_repository_summaries()
+        return {"repositories": repositories, "count": len(repositories)}
+
+    def remove_repository(
+        self,
+        *,
+        project: str | None = None,
+        url: str | None = None,
+        delete_cache: bool = True,
+    ) -> dict[str, Any]:
+        project_path = parse_gitlab_repository_url(url).project_path if url else project
+        if not project_path:
+            raise CompanyKbError(
+                "REPOSITORY_REFERENCE_REQUIRED",
+                "Provide either project or url to remove a synchronized repository.",
+            )
+        repo = self.store.get_repository_by_project(project_path)
+        if not repo:
+            return {"removed": False, "project": project_path, "message": "Repository is not synchronized."}
+
+        chunk_ids = self.store.list_chunk_ids_for_repository(repo.id)
+        self.vector_index.delete(chunk_ids)
+        self.store.delete_repository(repo.id)
+        cache_deleted = False
+        if delete_cache:
+            cache_deleted = _delete_cached_repository(repo.local_path, self.config.sync.cache_dir)
+        return {
+            "removed": True,
+            "project": repo.project_path,
+            "chunksRemoved": len(chunk_ids),
+            "cacheDeleted": cache_deleted,
+        }
+
 
 def build_container(config_path: str | None = None, *, allow_missing_config: bool = False) -> AppContainer:
     config = load_config_or_default_for_status(config_path) if allow_missing_config else load_config(config_path)
@@ -117,6 +152,8 @@ def build_container(config_path: str | None = None, *, allow_missing_config: boo
     git = SubprocessGitRunner()
     retrieval = RetrievalService(config, store, vector_index, embedding_provider)
     sync = SyncService(config, gitlab, store, git, indexer, embedding_provider, vector_index, logger)
+    if config.sync.auto_sync_on_startup or os.environ.get("COMPANY_KB_AUTO_SYNC_ON_STARTUP") == "1":
+        sync.sync_cached_repositories(force=False)
     return AppContainer(
         config=config,
         logger=logger,
@@ -152,3 +189,18 @@ def _vector_index(config: CompanyKbConfig, db_path: str) -> VectorIndexPort:
     if config.index.vector_store.provider == "sqlite-vec":
         return SQLiteVecIndex(db_path=db_path, dimension=config.index.embedding.dimension)
     return DisabledVectorIndex()
+
+
+def _delete_cached_repository(local_path: str, cache_dir: str) -> bool:
+    path = Path(local_path).resolve()
+    cache_root = Path(cache_dir).resolve()
+    if not path.exists():
+        return False
+    if not (path == cache_root or str(path).startswith(str(cache_root) + os.sep)):
+        raise CompanyKbError(
+            "CACHE_PATH_OUTSIDE_ROOT",
+            "Refusing to delete a repository cache outside the configured cache directory.",
+            safe_details=str(path),
+        )
+    shutil.rmtree(path)
+    return True

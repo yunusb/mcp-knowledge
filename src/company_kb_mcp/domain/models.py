@@ -35,7 +35,6 @@ class DiscoveryConfig:
 @dataclass(frozen=True)
 class RepositoriesConfig:
     discovery: DiscoveryConfig = field(default_factory=DiscoveryConfig)
-    allowlist: list[str] = field(default_factory=list)
     exclude: list[str] = field(default_factory=list)
 
 
@@ -54,6 +53,7 @@ class SyncConfig:
     shallow: bool = True
     depth: int = 1
     interval_minutes: int = 60
+    auto_sync_on_startup: bool = False
     sparse_checkout: SparseCheckoutConfig = field(default_factory=SparseCheckoutConfig)
 
 

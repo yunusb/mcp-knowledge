@@ -14,7 +14,14 @@ from company_kb_mcp.adapters.storage.sqlite import blob_sha, make_document_recor
 from company_kb_mcp.adapters.telemetry.logger import Logger
 from company_kb_mcp.domain.errors import CompanyKbError, to_safe_error
 from company_kb_mcp.domain.gitlab_urls import normalize_project_reference
-from company_kb_mcp.domain.models import CompanyKbConfig, GitLabProject, RepositoryRecord, SyncScope, SyncSummary
+from company_kb_mcp.domain.models import (
+    AuthConfig,
+    CompanyKbConfig,
+    GitLabProject,
+    RepositoryRecord,
+    SyncScope,
+    SyncSummary,
+)
 from company_kb_mcp.domain.utils import (
     encode_project_path,
     is_markdown_path,
@@ -54,6 +61,9 @@ class SyncService:
         self._locks = LockManager()
 
     def sync(self, *, scope: SyncScope = "changed", project: str | None = None, force: bool = False) -> SyncSummary:
+        if not project and scope in {"all", "changed"} and self._config.repositories.discovery.mode == "explicit":
+            return self.sync_cached_repositories(force=force)
+
         started = datetime.now(UTC).isoformat()
         repositories_checked = 0
         repositories_updated = 0
@@ -95,16 +105,46 @@ class SyncService:
         self._logger.info("Sync finished", summary.to_dict())
         return summary
 
+    def sync_cached_repositories(self, *, force: bool = False) -> SyncSummary:
+        started = datetime.now(UTC).isoformat()
+        repositories_checked = 0
+        repositories_updated = 0
+        files_indexed = 0
+        files_deleted = 0
+        errors: list[dict[str, object]] = []
+
+        for repo in self._store.list_repositories():
+            repositories_checked += 1
+            try:
+                result = self._sync_repository_record(repo, force=force)
+                if result["updated"]:
+                    repositories_updated += 1
+                files_indexed += int(result["filesIndexed"])
+                files_deleted += int(result["filesDeleted"])
+            except Exception as exc:
+                safe = to_safe_error(exc).to_dict()
+                errors.append({"project": repo.project_path, **safe})
+                self._logger.error("Repository sync failed", {"project": repo.project_path, "error": safe})
+
+        status = "ok" if not errors else "partial" if repositories_checked > len(errors) else "error"
+        summary = SyncSummary(
+            status=status,  # type: ignore[arg-type]
+            started_at=started,
+            finished_at=datetime.now(UTC).isoformat(),
+            repositories_checked=repositories_checked,
+            repositories_updated=repositories_updated,
+            files_indexed=files_indexed,
+            files_deleted=files_deleted,
+            errors=errors,
+        )
+        self._logger.info("Cached repository sync finished", summary.to_dict())
+        return summary
+
     def _discover_projects(self, *, scope: SyncScope, project: str | None) -> list[GitLabProject]:
         if scope == "project" and project:
             return [self._gitlab.get_project(normalize_project_reference(project, self._config.gitlab.base_url))]
         if self._config.repositories.discovery.mode == "explicit":
-            paths = []
-            for item in self._config.repositories.allowlist:
-                normalized = normalize_project_reference(item, self._config.gitlab.base_url)
-                if not project or item == project or normalized == project:
-                    paths.append(normalized)
-            return [self._gitlab.get_project(path) for path in paths]
+            return []
 
         discovered: list[GitLabProject] = []
         for group in self._config.repositories.discovery.groups:
@@ -119,11 +159,6 @@ class SyncService:
     def _project_allowed(self, project: GitLabProject) -> bool:
         if not self._config.repositories.discovery.include_archived and project.archived:
             return False
-        if (
-            self._config.repositories.allowlist
-            and project.path_with_namespace not in self._config.repositories.allowlist
-        ):
-            return False
         spec = PathSpec.from_lines(GitWildMatchPattern, self._config.repositories.exclude)
         return not spec.match_file(project.path_with_namespace)
 
@@ -132,10 +167,24 @@ class SyncService:
             return {"updated": False, "filesIndexed": 0, "filesDeleted": 0}
 
         repo = self._to_repository_record(project)
+        return self._sync_repository_record(repo, force=force)
+
+    def _sync_repository_record(self, repo: RepositoryRecord, *, force: bool) -> dict[str, int | bool]:
         lock_dir = str(Path(self._config.index.data_dir) / "locks")
         with self._locks.lock(lock_dir, short_hash(repo.project_path)):
-            auth = resolve_gitlab_auth(self._config, require_token=self._config.gitlab.auth.mode == "env")
-            env = git_http_env(self._config, auth)
+            auth_config = self._config
+            if self._config.gitlab.auth.mode == "anonymous" and os.environ.get(self._config.gitlab.auth.token_env):
+                auth_config = self._config.__class__(
+                    **{
+                        **self._config.__dict__,
+                        "gitlab": self._config.gitlab.__class__(
+                            base_url=self._config.gitlab.base_url,
+                            auth=AuthConfig(mode="env", token_env=self._config.gitlab.auth.token_env),
+                        ),
+                    }
+                )
+            auth = resolve_gitlab_auth(auth_config, require_token=auth_config.gitlab.auth.mode == "env")
+            env = git_http_env(auth_config, auth)
             Path(repo.local_path).parent.mkdir(parents=True, exist_ok=True)
 
             old_sha = repo.head_sha

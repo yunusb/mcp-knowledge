@@ -29,7 +29,6 @@ def make_config(tmp_path: Path, *, auth_mode: str = "ssh-agent", semantic_search
         gitlab=GitLabConfig(base_url="https://gitlab.example.com", auth=AuthConfig(mode=auth_mode)),  # type: ignore[arg-type]
         repositories=RepositoriesConfig(
             discovery=DiscoveryConfig(mode="explicit"),
-            allowlist=["engineering/platform/runbooks"],
         ),
         sync=SyncConfig(
             cache_dir=str(tmp_path / "repos"),

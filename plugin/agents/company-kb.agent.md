@@ -4,6 +4,9 @@ description: Answer questions using read-only company Markdown documentation ind
 tools:
   - company_kb_status
   - company_kb_sync
+  - company_kb_sync_repository
+  - company_kb_list_repositories
+  - company_kb_remove_repository
   - company_kb_search
   - company_kb_open_doc
   - company_kb_answer

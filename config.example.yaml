@@ -4,20 +4,21 @@
 gitlab:
   baseUrl: "https://gitlab.com"
   auth:
-    mode: "env" # anonymous | env | ssh-agent
+    mode: "anonymous" # anonymous | env | ssh-agent
     tokenEnv: "GITLAB_TOKEN"
 
 repositories:
   discovery:
     mode: "explicit"
     includeArchived: false
-  allowlist: []
+  exclude: []
 
 sync:
   defaultBranchOnly: true
   shallow: true
   depth: 1
   intervalMinutes: 60
+  autoSyncOnStartup: false
   sparseCheckout:
     enabled: true
     patterns:

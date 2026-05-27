@@ -48,7 +48,7 @@ def test_sync_clones_indexes_and_incrementally_updates_local_repo(tmp_path: Path
         logger,
     )
 
-    first = sync.sync(force=True)
+    first = sync.sync(scope="project", project="engineering/platform/runbooks", force=True)
 
     assert first.files_indexed == 1
     assert store.status_counts()["documents"] == 1
@@ -88,7 +88,7 @@ def test_sync_upserts_sqlite_vec_vectors_when_semantic_search_is_enabled(tmp_pat
         logger,
     )
 
-    summary = sync.sync(force=True)
+    summary = sync.sync(scope="project", project="engineering/platform/runbooks", force=True)
     response = RetrievalService(config, store, vector_index, embedder).search(
         query="helm rollback",
         limit=5,

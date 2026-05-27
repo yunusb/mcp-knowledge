@@ -45,8 +45,7 @@ gitlab:
   auth:
     mode: ssh-agent
 repositories:
-  allowlist:
-    - engineering/platform/runbooks
+  exclude: []
 sync:
   cacheDir: {tmp_path / "repos"}
   sparseCheckout:
@@ -110,6 +109,18 @@ async def _run_sync_repository_url_e2e(tmp_path: Path) -> None:
             search = _tool_payload(await session.call_tool("company_kb_search", {"query": "helm rollback", "limit": 3}))
             assert search["results"]
             assert search["results"][0]["source"]["project"] == PROJECT_PATH
+
+            listed = _tool_payload(await session.call_tool("company_kb_list_repositories", {}))
+            assert listed["count"] == 1
+            assert listed["repositories"][0]["project"] == PROJECT_PATH
+
+            removed = _tool_payload(
+                await session.call_tool("company_kb_remove_repository", {"project": PROJECT_PATH, "deleteCache": True})
+            )
+            assert removed["removed"] is True
+
+            listed_after_remove = _tool_payload(await session.call_tool("company_kb_list_repositories", {}))
+            assert listed_after_remove["count"] == 0
 
 
 async def _run_sync_repository_url_without_config_e2e(tmp_path: Path) -> None:
@@ -186,7 +197,7 @@ async def _run_real_fastembed_mcp_e2e(tmp_path: Path) -> None:
         )
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
-            await _assert_real_mcp_flow(session)
+            await _assert_real_mcp_flow(session, repo_url=f"{base_url}/{PROJECT_PATH}")
 
     with sqlite3.connect(index_dir / "company-kb.sqlite") as conn:
         assert conn.execute("SELECT COUNT(*) FROM vector_embeddings").fetchone()[0] > 0
@@ -221,15 +232,20 @@ async def _run_real_gitlab_url_e2e(tmp_path: Path) -> None:
         assert search["results"]
 
 
-async def _assert_real_mcp_flow(session: ClientSession) -> None:
+async def _assert_real_mcp_flow(session: ClientSession, *, repo_url: str) -> None:
     status = _tool_payload(await session.call_tool("company_kb_status", {}))
     assert status["status"] == "ok"
     assert status["gitlab"]["authenticated"] is True
 
-    sync = _tool_payload(await session.call_tool("company_kb_sync", {"force": True}))
-    assert sync["status"] == "ok", sync
-    assert sync["repositoriesChecked"] == 1
-    assert sync["filesIndexed"] == 1
+    sync = _tool_payload(
+        await session.call_tool(
+            "company_kb_sync_repository",
+            {"url": repo_url, "authMode": "anonymous", "force": True},
+        )
+    )
+    assert sync["sync"]["status"] == "ok", sync
+    assert sync["sync"]["repositoriesChecked"] == 1
+    assert sync["sync"]["filesIndexed"] == 1
 
     search = _tool_payload(
         await session.call_tool(
@@ -267,8 +283,7 @@ gitlab:
   auth:
     mode: ssh-agent
 repositories:
-  allowlist:
-    - {PROJECT_PATH}
+  exclude: []
 sync:
   cacheDir: {tmp_path / "repos"}
   shallow: true
@@ -303,7 +318,7 @@ gitlab:
   auth:
     mode: anonymous
 repositories:
-  allowlist: []
+  exclude: []
 sync:
   cacheDir: {tmp_path / "repos"}
   sparseCheckout:

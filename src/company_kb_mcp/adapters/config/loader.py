@@ -56,7 +56,6 @@ class DiscoveryConfigModel(BaseModel):
 
 class RepositoriesConfigModel(BaseModel):
     discovery: DiscoveryConfigModel = Field(default_factory=DiscoveryConfigModel)
-    allowlist: list[str] = Field(default_factory=list)
     exclude: list[str] = Field(default_factory=list)
 
 
@@ -77,6 +76,7 @@ class SyncConfigModel(BaseModel):
     shallow: bool = True
     depth: int = 1
     interval_minutes: int = Field(60, alias="intervalMinutes")
+    auto_sync_on_startup: bool = Field(False, alias="autoSyncOnStartup")
     sparse_checkout: SparseCheckoutConfigModel = Field(
         default_factory=SparseCheckoutConfigModel,
         alias="sparseCheckout",
@@ -182,7 +182,6 @@ def _to_domain(model: CompanyKbConfigModel, path: Path) -> CompanyKbConfig:
                 include_subgroups=model.repositories.discovery.include_subgroups,
                 include_archived=model.repositories.discovery.include_archived,
             ),
-            allowlist=model.repositories.allowlist,
             exclude=model.repositories.exclude,
         ),
         sync=SyncConfig(
@@ -191,6 +190,7 @@ def _to_domain(model: CompanyKbConfigModel, path: Path) -> CompanyKbConfig:
             shallow=model.sync.shallow,
             depth=model.sync.depth,
             interval_minutes=model.sync.interval_minutes,
+            auto_sync_on_startup=model.sync.auto_sync_on_startup,
             sparse_checkout=SparseCheckoutConfig(
                 enabled=model.sync.sparse_checkout.enabled,
                 patterns=model.sync.sparse_checkout.patterns,

@@ -10,12 +10,13 @@ from company_kb_mcp.interface.mcp.server import serve_stdio
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="company-kb-mcp")
-    parser.add_argument("command", choices=["serve", "sync", "sync-url", "status"])
+    parser.add_argument("command", choices=["serve", "sync", "sync-url", "list", "remove", "status"])
     parser.add_argument("--config", dest="config_path")
     parser.add_argument("--project")
     parser.add_argument("--url")
     parser.add_argument("--auth-mode")
     parser.add_argument("--token-env")
+    parser.add_argument("--keep-cache", action="store_true")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args(argv)
 
@@ -40,6 +41,14 @@ def main(argv: list[str] | None = None) -> int:
                 token_env=args.token_env,
                 force=args.force,
             )
+        elif args.command == "list":
+            result = container.list_synced_repositories()
+        elif args.command == "remove":
+            result = container.remove_repository(
+                project=args.project,
+                url=args.url,
+                delete_cache=not args.keep_cache,
+            )
         else:
             auth = container.gitlab.validate_auth()
             counts = container.store.status_counts()
@@ -53,7 +62,8 @@ def main(argv: list[str] | None = None) -> int:
                     "message": auth.get("message"),
                 },
                 "repositories": {
-                    "configured": len(container.config.repositories.allowlist),
+                    "configured": 0,
+                    "synchronized": counts["repositories"],
                     "cloned": counts["cloned"],
                     "lastSyncAt": counts["lastSyncAt"],
                 },

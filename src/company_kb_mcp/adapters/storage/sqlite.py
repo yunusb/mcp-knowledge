@@ -79,9 +79,53 @@ class SQLiteDocumentStore(DocumentStorePort):
             self._conn.execute("UPDATE repositories SET accessible = 0 WHERE id = ?", (repository_id,))
             self._delete_repository_content(repository_id)
 
+    def delete_repository(self, repository_id: str) -> None:
+        with self._conn:
+            self._delete_repository_content(repository_id)
+            self._conn.execute("DELETE FROM repositories WHERE id = ?", (repository_id,))
+
     def list_repositories(self) -> list[RepositoryRecord]:
         rows = self._conn.execute("SELECT * FROM repositories ORDER BY project_path").fetchall()
         return [_row_to_repository(row) for row in rows]
+
+    def list_repository_summaries(self) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            """
+            SELECT
+              r.id, r.host, r.project_path, r.default_branch, r.web_url, r.local_path, r.head_sha,
+              r.last_sync_at, r.accessible,
+              COALESCE(d.documents, 0) AS documents,
+              COALESCE(c.chunks, 0) AS chunks
+            FROM repositories r
+            LEFT JOIN (
+              SELECT repository_id, COUNT(*) AS documents
+              FROM documents
+              GROUP BY repository_id
+            ) d ON d.repository_id = r.id
+            LEFT JOIN (
+              SELECT repository_id, COUNT(*) AS chunks
+              FROM chunks
+              GROUP BY repository_id
+            ) c ON c.repository_id = r.id
+            ORDER BY r.project_path
+            """
+        ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "host": row["host"],
+                "project": row["project_path"],
+                "defaultBranch": row["default_branch"],
+                "webUrl": row["web_url"],
+                "localPath": row["local_path"],
+                "headSha": row["head_sha"],
+                "lastSyncAt": row["last_sync_at"],
+                "accessible": bool(row["accessible"]),
+                "documents": int(row["documents"]),
+                "chunks": int(row["chunks"]),
+            }
+            for row in rows
+        ]
 
     def get_repository_by_project(self, project_path: str) -> RepositoryRecord | None:
         row = self._conn.execute("SELECT * FROM repositories WHERE project_path = ?", (project_path,)).fetchone()
@@ -255,6 +299,10 @@ class SQLiteDocumentStore(DocumentStorePort):
             "SELECT id FROM chunks WHERE repository_id = ? AND path = ?",
             (repository_id, normalized),
         ).fetchall()
+        return [row["id"] for row in rows]
+
+    def list_chunk_ids_for_repository(self, repository_id: str) -> list[str]:
+        rows = self._conn.execute("SELECT id FROM chunks WHERE repository_id = ?", (repository_id,)).fetchall()
         return [row["id"] for row in rows]
 
     def list_recent_changes(self, days: int, project: str | None, limit: int) -> list[dict[str, Any]]:
