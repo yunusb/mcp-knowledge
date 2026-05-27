@@ -62,9 +62,11 @@ class SyncService:
 
     def sync(self, *, scope: SyncScope = "changed", project: str | None = None, force: bool = False) -> SyncSummary:
         if not project and scope in {"all", "changed"} and self._config.repositories.discovery.mode == "explicit":
+            self._logger.info("Sync requested for cached repositories", {"scope": scope, "force": force})
             return self.sync_cached_repositories(force=force)
 
         started = datetime.now(UTC).isoformat()
+        self._logger.info("Sync started", {"scope": scope, "project": project, "force": force})
         repositories_checked = 0
         repositories_updated = 0
         files_indexed = 0
@@ -73,6 +75,7 @@ class SyncService:
 
         try:
             projects = self._discover_projects(scope=scope, project=project)
+            self._logger.info("GitLab project discovery completed", {"scope": scope, "projects": len(projects)})
             for gitlab_project in projects:
                 repositories_checked += 1
                 try:
@@ -89,7 +92,9 @@ class SyncService:
                         {"project": gitlab_project.path_with_namespace, "error": safe},
                     )
         except Exception as exc:
-            errors.append(to_safe_error(exc).to_dict())
+            safe = to_safe_error(exc).to_dict()
+            errors.append(safe)
+            self._logger.error("Sync project discovery failed", {"scope": scope, "project": project, "error": safe})
 
         status = "ok" if not errors else "partial" if repositories_checked > len(errors) else "error"
         summary = SyncSummary(
@@ -107,6 +112,7 @@ class SyncService:
 
     def sync_cached_repositories(self, *, force: bool = False) -> SyncSummary:
         started = datetime.now(UTC).isoformat()
+        self._logger.info("Cached repository sync started", {"force": force})
         repositories_checked = 0
         repositories_updated = 0
         files_indexed = 0
@@ -142,12 +148,18 @@ class SyncService:
 
     def _discover_projects(self, *, scope: SyncScope, project: str | None) -> list[GitLabProject]:
         if scope == "project" and project:
+            self._logger.debug("Resolving GitLab project", {"project": project})
             return [self._gitlab.get_project(normalize_project_reference(project, self._config.gitlab.base_url))]
         if self._config.repositories.discovery.mode == "explicit":
+            self._logger.debug("No GitLab discovery configured for explicit mode")
             return []
 
         discovered: list[GitLabProject] = []
         for group in self._config.repositories.discovery.groups:
+            self._logger.info(
+                "Listing GitLab group projects",
+                {"group": group, "includeSubgroups": self._config.repositories.discovery.include_subgroups},
+            )
             discovered.extend(
                 self._gitlab.list_group_projects(
                     group,
@@ -164,6 +176,7 @@ class SyncService:
 
     def _sync_project(self, project: GitLabProject, *, force: bool) -> dict[str, int | bool]:
         if not self._project_allowed(project):
+            self._logger.info("Skipping excluded GitLab project", {"project": project.path_with_namespace})
             return {"updated": False, "filesIndexed": 0, "filesDeleted": 0}
 
         repo = self._to_repository_record(project)
@@ -171,6 +184,7 @@ class SyncService:
 
     def _sync_repository_record(self, repo: RepositoryRecord, *, force: bool) -> dict[str, int | bool]:
         lock_dir = str(Path(self._config.index.data_dir) / "locks")
+        self._logger.info("Repository sync started", {"project": repo.project_path, "force": force})
         with self._locks.lock(lock_dir, short_hash(repo.project_path)):
             auth_config = self._config
             if self._config.gitlab.auth.mode == "anonymous" and os.environ.get(self._config.gitlab.auth.token_env):
@@ -186,6 +200,10 @@ class SyncService:
             auth = resolve_gitlab_auth(auth_config, require_token=auth_config.gitlab.auth.mode == "env")
             env = git_http_env(auth_config, auth)
             Path(repo.local_path).parent.mkdir(parents=True, exist_ok=True)
+            self._logger.debug(
+                "Repository sync lock acquired",
+                {"project": repo.project_path, "authMode": auth_config.gitlab.auth.mode, "localPath": repo.local_path},
+            )
 
             old_sha = repo.head_sha
             cloned = False
@@ -194,6 +212,7 @@ class SyncService:
                 cloned = True
             else:
                 old_sha = self._safe_rev_parse(repo.local_path)
+                self._logger.info("Fetching repository", {"project": repo.project_path, "branch": repo.default_branch})
                 self._git.run(
                     ["fetch", "--depth", str(self._config.sync.depth), "origin", repo.default_branch],
                     cwd=repo.local_path,
@@ -220,6 +239,10 @@ class SyncService:
             self._store.upsert_repository(updated_repo)
 
             if not force and not cloned and old_sha == new_sha:
+                self._logger.info(
+                    "Repository unchanged; indexing skipped",
+                    {"project": repo.project_path, "headSha": new_sha},
+                )
                 return {"updated": False, "filesIndexed": 0, "filesDeleted": 0}
 
             changed = (
@@ -228,6 +251,18 @@ class SyncService:
                 else self._changed_markdown_files(repo.local_path, old_sha, new_sha)
             )
             indexed, deleted = self._index_files(updated_repo, changed, new_sha)
+            self._logger.info(
+                "Repository sync completed",
+                {
+                    "project": repo.project_path,
+                    "oldSha": old_sha,
+                    "newSha": new_sha,
+                    "cloned": cloned,
+                    "changedFiles": len(changed),
+                    "filesIndexed": indexed,
+                    "filesDeleted": deleted,
+                },
+            )
             return {"updated": True, "filesIndexed": indexed, "filesDeleted": deleted}
 
     def _clone_repository(self, repo: RepositoryRecord, env: dict[str, str]) -> None:
@@ -235,11 +270,13 @@ class SyncService:
         if path.exists():
             import shutil
 
+            self._logger.warn("Removing corrupt or stale repository cache before clone", {"project": repo.project_path})
             shutil.rmtree(path)
         args = ["clone"]
         if self._config.sync.shallow:
             args.extend(["--depth", str(self._config.sync.depth), "--filter=blob:none"])
         args.extend(["--branch", repo.default_branch, repo.clone_url, repo.local_path])
+        self._logger.info("Cloning repository", {"project": repo.project_path, "branch": repo.default_branch})
         self._git.run(args, env=env)
         if self._config.sync.sparse_checkout.enabled:
             try:
@@ -265,14 +302,23 @@ class SyncService:
         for changed in changed_files:
             file_path = normalize_posix_path(changed["path"])
             if not is_markdown_path(file_path) or self._excluded_path(file_path):
+                self._logger.debug(
+                    "Skipping non-indexable changed path",
+                    {"project": repo.project_path, "path": file_path, "status": changed["status"]},
+                )
                 continue
             if changed["status"].startswith("D"):
                 self._vector_index.delete(self._store.list_chunk_ids_for_document_path(repo.id, file_path))
                 self._store.delete_document_by_path(repo.id, file_path)
                 files_deleted += 1
+                self._logger.info("Deleted indexed document", {"project": repo.project_path, "path": file_path})
                 continue
             abs_path = Path(repo.local_path) / file_path
             if not abs_path.exists() or not abs_path.is_file() or abs_path.stat().st_size > 2 * 1024 * 1024:
+                self._logger.warn(
+                    "Skipping changed Markdown file because it is missing, not a file, or too large",
+                    {"project": repo.project_path, "path": file_path},
+                )
                 continue
             raw = abs_path.read_text(encoding="utf-8")
             parsed = self._indexer.parse(raw)
@@ -298,12 +344,18 @@ class SyncService:
             self._store.replace_document(document, chunks)
             self._upsert_vectors(chunks)
             files_indexed += 1
+            self._logger.debug(
+                "Indexed Markdown document",
+                {"project": repo.project_path, "path": file_path, "chunks": len(chunks)},
+            )
         return files_indexed, files_deleted
 
     def _upsert_vectors(self, chunks) -> None:
         if not self._config.index.semantic_search:
+            self._logger.debug("Vector upsert skipped because semantic search is disabled")
             return
         if not self._vector_index.is_enabled() or not self._embedding_provider.is_enabled():
+            self._logger.warn("Vector upsert skipped because vector index or embedding provider is disabled")
             return
         embeddings = self._embedding_provider.embed_documents([chunk.content for chunk in chunks])
         embedded = [
@@ -316,6 +368,9 @@ class SyncService:
             for chunk, embedding in zip(chunks, embeddings, strict=True)
         ]
         self._vector_index.upsert(embedded)
+        self._logger.debug(
+            "Vector embeddings upserted", {"chunks": len(embedded), "model": self._embedding_provider.model}
+        )
 
     def _changed_markdown_files(self, repo_path: str, old_sha: str, new_sha: str) -> list[dict[str, str]]:
         try:
@@ -324,7 +379,8 @@ class SyncService:
                 cwd=repo_path,
             )
             return _parse_name_status(output)
-        except Exception:
+        except Exception as exc:
+            self._logger.warn("Git diff failed; falling back to full Markdown file listing", {"error": str(exc)})
             return self._list_markdown_files(repo_path)
 
     def _list_markdown_files(self, repo_path: str) -> list[dict[str, str]]:

@@ -15,12 +15,13 @@ from company_kb_mcp.domain.utils import normalize_posix_path, truncate
 
 
 def create_mcp_server(config_path: str | None = None, *, allow_missing_config: bool = False) -> FastMCP:
-    container = build_container(config_path, allow_missing_config=allow_missing_config)
+    container = build_container(config_path, allow_missing_config=allow_missing_config, log_stream="stderr")
     server = FastMCP("company-kb")
     server._company_kb_container = container
     _register_tools(server, container)
     _register_resources(server, container)
     _register_prompts(server)
+    container.logger.info("MCP server initialized", {"transport": "stdio"})
     return server
 
 
@@ -37,7 +38,7 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
         )
     )
     def company_kb_status() -> dict[str, Any]:
-        return _safe(lambda: _status(deps))
+        return _safe(lambda: _status(deps), logger=deps.logger, context={"tool": "company_kb_status"})
 
     @server.tool(
         description=(
@@ -47,7 +48,14 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
         )
     )
     def company_kb_sync(scope: str = "changed", project: str | None = None, force: bool = False) -> dict[str, Any]:
-        return _safe(lambda: deps.sync.sync(scope=scope, project=project, force=force).to_dict())  # type: ignore[arg-type]
+        deps.logger.info(
+            "MCP tool invoked", {"tool": "company_kb_sync", "scope": scope, "project": project, "force": force}
+        )
+        return _safe(
+            lambda: deps.sync.sync(scope=scope, project=project, force=force).to_dict(),  # type: ignore[arg-type]
+            logger=deps.logger,
+            context={"tool": "company_kb_sync"},
+        )
 
     @server.tool(
         description=(
@@ -62,13 +70,19 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
         tokenEnv: str | None = None,
         force: bool = False,
     ) -> dict[str, Any]:
+        deps.logger.info(
+            "MCP tool invoked",
+            {"tool": "company_kb_sync_repository", "authMode": authMode, "tokenEnv": tokenEnv, "force": force},
+        )
         return _safe(
             lambda: deps.sync_repository_url(
                 url=url,
                 auth_mode=authMode,
                 token_env=tokenEnv,
                 force=force,
-            )
+            ),
+            logger=deps.logger,
+            context={"tool": "company_kb_sync_repository"},
         )
 
     @server.tool(
@@ -78,7 +92,11 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
         )
     )
     def company_kb_list_repositories() -> dict[str, Any]:
-        return _safe(lambda: deps.list_synced_repositories())
+        return _safe(
+            lambda: deps.list_synced_repositories(),
+            logger=deps.logger,
+            context={"tool": "company_kb_list_repositories"},
+        )
 
     @server.tool(
         description=(
@@ -91,7 +109,15 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
         url: str | None = None,
         deleteCache: bool = True,
     ) -> dict[str, Any]:
-        return _safe(lambda: deps.remove_repository(project=project, url=url, delete_cache=deleteCache))
+        deps.logger.info(
+            "MCP tool invoked",
+            {"tool": "company_kb_remove_repository", "project": project, "deleteCache": deleteCache},
+        )
+        return _safe(
+            lambda: deps.remove_repository(project=project, url=url, delete_cache=deleteCache),
+            logger=deps.logger,
+            context={"tool": "company_kb_remove_repository"},
+        )
 
     @server.tool(
         description=(
@@ -106,13 +132,25 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
         filters: dict[str, Any] | None = None,
         searchMode: str = "hybrid",
     ) -> dict[str, Any]:
+        deps.logger.info(
+            "MCP tool invoked",
+            {
+                "tool": "company_kb_search",
+                "queryLength": len(query),
+                "limit": limit,
+                "searchMode": searchMode,
+                "filters": filters or {},
+            },
+        )
         return _safe(
             lambda: deps.retrieval.search(
                 query=query,
                 limit=limit,
                 filters=_filters(filters),
                 search_mode=searchMode,  # type: ignore[arg-type]
-            ).to_dict()
+            ).to_dict(),
+            logger=deps.logger,
+            context={"tool": "company_kb_search"},
         )
 
     @server.tool(
@@ -130,6 +168,18 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
         lineEnd: int | None = None,
         maxChars: int = 12000,
     ) -> dict[str, Any]:
+        deps.logger.info(
+            "MCP tool invoked",
+            {
+                "tool": "company_kb_open_doc",
+                "project": project,
+                "path": path,
+                "chunkId": chunkId,
+                "lineStart": lineStart,
+                "lineEnd": lineEnd,
+                "maxChars": maxChars,
+            },
+        )
         return _safe(
             lambda: _open_document(
                 deps,
@@ -140,7 +190,9 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
                 line_start=lineStart,
                 line_end=lineEnd,
                 max_chars=maxChars,
-            )
+            ),
+            logger=deps.logger,
+            context={"tool": "company_kb_open_doc"},
         )
 
     @server.tool(
@@ -175,7 +227,11 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
                 ],
             }
 
-        return _safe(run)
+        deps.logger.info(
+            "MCP tool invoked",
+            {"tool": "company_kb_answer", "questionLength": len(question), "limit": limit},
+        )
+        return _safe(run, logger=deps.logger, context={"tool": "company_kb_answer"})
 
     @server.tool(
         description=(
@@ -184,7 +240,11 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
         )
     )
     def company_kb_recent_changes(days: int = 7, project: str | None = None, limit: int = 20) -> dict[str, Any]:
-        return _safe(lambda: {"changes": deps.store.list_recent_changes(days, project, limit)})
+        return _safe(
+            lambda: {"changes": deps.store.list_recent_changes(days, project, limit)},
+            logger=deps.logger,
+            context={"tool": "company_kb_recent_changes", "days": days, "project": project, "limit": limit},
+        )
 
 
 def _register_resources(server: FastMCP, deps: AppContainer) -> None:
@@ -356,8 +416,10 @@ def _filters(value: dict[str, Any] | None) -> SearchFilters:
     )
 
 
-def _safe(fn):
+def _safe(fn, *, logger=None, context: dict[str, Any] | None = None):
     try:
         return fn()
     except Exception as exc:
+        if logger:
+            logger.error("MCP operation failed", {"context": context or {}, "error": to_safe_error(exc).to_dict()})
         return {"error": to_safe_error(exc).to_dict()}

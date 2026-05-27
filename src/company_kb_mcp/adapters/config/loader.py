@@ -125,6 +125,7 @@ class LoggingConfigModel(BaseModel):
 
     level: str = "info"
     log_file: str | None = Field(None, alias="logFile")
+    stream: str = "stdout"
 
 
 class CompanyKbConfigModel(BaseModel):
@@ -221,7 +222,16 @@ def _to_domain(model: CompanyKbConfigModel, path: Path) -> CompanyKbConfig:
         ),
         logging=LoggingConfig(
             level=model.logging.level,  # type: ignore[arg-type]
-            log_file=expand_path(model.logging.log_file, platform_log_file()),
+            log_file=_log_file(model.logging.log_file),
+            stream=model.logging.stream,  # type: ignore[arg-type]
         ),
         config_path=str(path),
     )
+
+
+def _log_file(value: str | None) -> str | None:
+    if value:
+        return str(Path(value).expanduser())
+    if os.environ.get("COMPANY_KB_LOG_FILE"):
+        return str(platform_log_file())
+    return None

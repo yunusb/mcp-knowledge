@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from company_kb_mcp.adapters.telemetry.logger import Logger
 from company_kb_mcp.domain.citations import canonical_gitlab_blob_url
 from company_kb_mcp.domain.models import (
     CompanyKbConfig,
@@ -14,7 +15,7 @@ from company_kb_mcp.domain.models import (
     SearchSource,
 )
 from company_kb_mcp.domain.security import redact_secrets
-from company_kb_mcp.domain.utils import truncate
+from company_kb_mcp.domain.utils import sha256, truncate
 from company_kb_mcp.ports.document_store import DocumentStorePort
 from company_kb_mcp.ports.embedding import EmbeddingProviderPort
 from company_kb_mcp.ports.vector_index import VectorIndexPort
@@ -48,11 +49,13 @@ class RetrievalService:
         store: DocumentStorePort,
         vector_index: VectorIndexPort,
         embedding_provider: EmbeddingProviderPort,
+        logger: Logger | None = None,
     ) -> None:
         self._config = config
         self._store = store
         self._vector_index = vector_index
         self._embedding_provider = embedding_provider
+        self._logger = logger
 
     def search(
         self,
@@ -74,6 +77,22 @@ class RetrievalService:
         semantic_used = len(semantic_results) > 0
 
         merged = _merge_results(keyword_results, semantic_results)[:safe_limit]
+        if self._logger:
+            self._logger.info(
+                "Search completed",
+                {
+                    "queryHash": sha256(query)[:12],
+                    "queryLength": len(query),
+                    "requestedLimit": limit,
+                    "effectiveLimit": safe_limit,
+                    "searchMode": search_mode,
+                    "keywordResults": len(keyword_results),
+                    "semanticResults": len(semantic_results),
+                    "results": len(merged),
+                    "semanticSearchUsed": semantic_used,
+                    "redactionsApplied": any(result.redactions_applied for result in merged),
+                },
+            )
         return SearchResponse(
             query=query,
             results=merged,

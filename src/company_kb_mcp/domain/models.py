@@ -7,6 +7,7 @@ AuthMode = Literal["anonymous", "env", "token-from-keychain", "oauth", "ssh-agen
 DiscoveryMode = Literal["explicit", "groups"]
 EmbeddingProvider = Literal["fastembed", "hashing", "local", "openai", "azure-openai", "disabled"]
 LogLevel = Literal["debug", "info", "warn", "error"]
+LogStream = Literal["stdout", "stderr"]
 SearchMode = Literal["hybrid", "keyword", "semantic"]
 SyncScope = Literal["all", "changed", "project"]
 VectorStoreProvider = Literal["sqlite-vec", "turbovec", "disabled"]
@@ -99,6 +100,7 @@ class SecurityConfig:
 class LoggingConfig:
     level: LogLevel = "info"
     log_file: str | None = None
+    stream: LogStream = "stdout"
 
 
 @dataclass(frozen=True)

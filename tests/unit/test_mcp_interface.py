@@ -332,6 +332,13 @@ logging:
 
 
 def test_mcp_safe_wraps_errors_and_server_registers(tmp_path: Path) -> None:
+    class CapturingLogger:
+        def __init__(self) -> None:
+            self.errors = []
+
+        def error(self, message, data=None) -> None:
+            self.errors.append((message, data))
+
     config_path = tmp_path / "config.yaml"
     config_path.write_text(
         f"""
@@ -350,9 +357,12 @@ logging:
         encoding="utf-8",
     )
 
-    result = _safe(lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    logger = CapturingLogger()
+    result = _safe(lambda: (_ for _ in ()).throw(RuntimeError("boom")), logger=logger, context={"tool": "test"})
     server = create_mcp_server(str(config_path))
 
     assert result["error"]["code"] == "UNEXPECTED_ERROR"
+    assert logger.errors[0][0] == "MCP operation failed"
+    assert logger.errors[0][1]["context"] == {"tool": "test"}
     assert server.name == "company-kb"
     server._company_kb_container.close()

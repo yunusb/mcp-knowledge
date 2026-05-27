@@ -4,7 +4,7 @@ import os
 import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from company_kb_mcp.adapters.config.loader import load_config, load_config_or_default_for_status
 from company_kb_mcp.adapters.embedding.disabled import DisabledEmbeddingProvider
@@ -38,6 +38,8 @@ class AppContainer:
     vector_index: VectorIndexPort
 
     def close(self) -> None:
+        if self.logger:
+            self.logger.debug("Closing application container")
         self.vector_index.close()
         self.store.close()
 
@@ -52,7 +54,22 @@ class AppContainer:
         parsed = parse_gitlab_repository_url(url)
         effective_token_env = token_env or self.config.gitlab.auth.token_env
         effective_auth_mode = auth_mode or ("env" if os.environ.get(effective_token_env) else "anonymous")
+        if self.logger:
+            self.logger.info(
+                "Synchronizing repository URL",
+                {
+                    "host": parsed.host,
+                    "project": parsed.project_path,
+                    "authMode": effective_auth_mode,
+                    "force": force,
+                },
+            )
         if self.config.security.allowed_url_hosts and parsed.host not in self.config.security.allowed_url_hosts:
+            if self.logger:
+                self.logger.warn(
+                    "Rejected repository URL because host is not allowed",
+                    {"host": parsed.host, "project": parsed.project_path},
+                )
             raise CompanyKbError(
                 "GITLAB_HOST_NOT_ALLOWED",
                 "GitLab repository host is not allowed by configuration.",
@@ -90,6 +107,11 @@ class AppContainer:
             self.logger,
         )
         summary = sync.sync(scope="project", project=parsed.project_path, force=force).to_dict()
+        if self.logger:
+            self.logger.info(
+                "Repository URL sync completed",
+                {"host": parsed.host, "project": parsed.project_path, "status": summary["status"]},
+            )
         return {
             "repository": {
                 "url": url,
@@ -104,6 +126,8 @@ class AppContainer:
 
     def list_synced_repositories(self) -> dict[str, Any]:
         repositories = self.store.list_repository_summaries()
+        if self.logger:
+            self.logger.debug("Listed synchronized repositories", {"count": len(repositories)})
         return {"repositories": repositories, "count": len(repositories)}
 
     def remove_repository(
@@ -115,15 +139,27 @@ class AppContainer:
     ) -> dict[str, Any]:
         project_path = parse_gitlab_repository_url(url).project_path if url else project
         if not project_path:
+            if self.logger:
+                self.logger.warn("Remove repository request did not include a repository reference")
             raise CompanyKbError(
                 "REPOSITORY_REFERENCE_REQUIRED",
                 "Provide either project or url to remove a synchronized repository.",
             )
         repo = self.store.get_repository_by_project(project_path)
         if not repo:
+            if self.logger:
+                self.logger.info(
+                    "Repository removal skipped because repository is not synchronized",
+                    {"project": project_path},
+                )
             return {"removed": False, "project": project_path, "message": "Repository is not synchronized."}
 
         chunk_ids = self.store.list_chunk_ids_for_repository(repo.id)
+        if self.logger:
+            self.logger.info(
+                "Removing synchronized repository",
+                {"project": repo.project_path, "chunks": len(chunk_ids), "deleteCache": delete_cache},
+            )
         self.vector_index.delete(chunk_ids)
         self.store.delete_repository(repo.id)
         cache_deleted = False
@@ -137,9 +173,25 @@ class AppContainer:
         }
 
 
-def build_container(config_path: str | None = None, *, allow_missing_config: bool = False) -> AppContainer:
+def build_container(
+    config_path: str | None = None,
+    *,
+    allow_missing_config: bool = False,
+    log_stream: Literal["stdout", "stderr"] | None = None,
+) -> AppContainer:
     config = load_config_or_default_for_status(config_path) if allow_missing_config else load_config(config_path)
-    logger = Logger(config.logging)
+    logger = Logger(config.logging, stream=log_stream)
+    logger.info(
+        "Starting application container",
+        {
+            "configPath": config.config_path,
+            "gitlabBaseUrl": config.gitlab.base_url,
+            "authMode": config.gitlab.auth.mode,
+            "semanticSearch": config.index.semantic_search,
+            "vectorStore": config.index.vector_store.provider,
+            "logTarget": "file" if config.logging.log_file else log_stream or config.logging.stream,
+        },
+    )
     store = SQLiteDocumentStore(config, logger)
     gitlab = GitLabClient(config)
     embedding_provider = _embedding_provider(config)
@@ -150,10 +202,12 @@ def build_container(config_path: str | None = None, *, allow_missing_config: boo
         min_chunk_tokens=config.index.min_chunk_tokens,
     )
     git = SubprocessGitRunner()
-    retrieval = RetrievalService(config, store, vector_index, embedding_provider)
+    retrieval = RetrievalService(config, store, vector_index, embedding_provider, logger)
     sync = SyncService(config, gitlab, store, git, indexer, embedding_provider, vector_index, logger)
     if config.sync.auto_sync_on_startup or os.environ.get("COMPANY_KB_AUTO_SYNC_ON_STARTUP") == "1":
+        logger.info("Auto sync on startup enabled", {"force": False})
         sync.sync_cached_repositories(force=False)
+    logger.debug("Application container ready")
     return AppContainer(
         config=config,
         logger=logger,

@@ -53,4 +53,8 @@ security:
   allowedUrlHosts: []
 
 logging:
-  level: "info"
+  level: "info" # debug | info | warn | error
+  # stream is used when logFile is not set. The MCP stdio server routes stream logs
+  # to stderr internally so stdout remains reserved for the MCP protocol.
+  stream: "stdout" # stdout | stderr
+  # logFile: "~/.company-kb/company-kb-mcp.log"

@@ -24,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
         serve_stdio(args.config_path, allow_missing_config=True)
         return 0
 
-    container = build_container(args.config_path, allow_missing_config=True)
+    container = build_container(args.config_path, allow_missing_config=True, log_stream="stderr")
     try:
         if args.command == "sync":
             result: dict[str, Any] = container.sync.sync(

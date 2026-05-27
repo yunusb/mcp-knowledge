@@ -39,6 +39,10 @@ auth. For private repositories, set `GITLAB_TOKEN` before starting the server.
 For portable no-config deployments, these optional environment variables override the default local paths:
 `COMPANY_KB_CACHE_DIR`, `COMPANY_KB_DATA_DIR`, and `COMPANY_KB_LOG_FILE`.
 
+Logs are structured JSON lines. By default the logger streams to stdout when used directly, but CLI commands and the
+stdio MCP server route stream logs to stderr so stdout stays valid for JSON output and the MCP protocol. Set
+`logging.logFile` or `COMPANY_KB_LOG_FILE` to persist logs to a file instead.
+
 For config-driven local development:
 
 ```bash

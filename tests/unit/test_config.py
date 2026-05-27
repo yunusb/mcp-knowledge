@@ -34,6 +34,8 @@ index:
     assert config.index.semantic_search is False
     assert config.index.embedding.provider == "fastembed"
     assert config.index.embedding.model == "BAAI/bge-small-en-v1.5"
+    assert config.logging.log_file is None
+    assert config.logging.stream == "stdout"
 
 
 def test_missing_config_reports_safe_error(tmp_path: Path) -> None:
@@ -60,6 +62,35 @@ index:
 
     assert config.gitlab.base_url == "https://gitlab.com"
     assert config.index.semantic_search is True
+
+
+def test_load_config_can_target_log_file(tmp_path: Path) -> None:
+    config_path = tmp_path / "config.yaml"
+    log_file = tmp_path / "logs" / "company-kb.log"
+    config_path.write_text(
+        f"""
+logging:
+  level: debug
+  logFile: {log_file}
+  stream: stderr
+""",
+        encoding="utf-8",
+    )
+
+    config = load_config(str(config_path))
+
+    assert config.logging.level == "debug"
+    assert config.logging.log_file == str(log_file)
+    assert config.logging.stream == "stderr"
+
+
+def test_load_config_can_target_log_file_from_env(monkeypatch, tmp_path: Path) -> None:
+    log_file = tmp_path / "logs" / "company-kb.log"
+    monkeypatch.setenv("COMPANY_KB_LOG_FILE", str(log_file))
+
+    config = load_config(str(tmp_path / "missing.yaml"))
+
+    assert config.logging.log_file == str(log_file)
 
 
 def test_platform_paths_support_company_kb_env_overrides(monkeypatch, tmp_path: Path) -> None:
