@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-AuthMode = Literal["env", "token-from-keychain", "oauth", "ssh-agent"]
+AuthMode = Literal["anonymous", "env", "token-from-keychain", "oauth", "ssh-agent"]
 DiscoveryMode = Literal["explicit", "groups"]
 EmbeddingProvider = Literal["fastembed", "hashing", "local", "openai", "azure-openai", "disabled"]
 LogLevel = Literal["debug", "info", "warn", "error"]

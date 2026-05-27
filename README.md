@@ -40,6 +40,7 @@ uv run company-kb-mcp serve --config ~/.company-kb/config.yaml
 ```bash
 company-kb-mcp serve --config /path/to/config.yaml
 company-kb-mcp sync --config /path/to/config.yaml
+company-kb-mcp sync-url --url https://gitlab.com/gitlab-org/cli --auth-mode anonymous --config /path/to/config.yaml
 company-kb-mcp status --config /path/to/config.yaml
 ```
 
@@ -53,6 +54,7 @@ uv run pytest tests/unit
 uv run pytest tests/integration
 uv run pytest tests/e2e
 COMPANY_KB_RUN_REAL_E2E=1 uv run pytest tests/e2e -m real_e2e
+COMPANY_KB_RUN_REAL_GITLAB_E2E=1 uv run pytest tests/e2e -m real_gitlab
 uv run pytest --cov=src/company_kb_mcp --cov-report=term --cov-report=xml
 ```
 
@@ -60,6 +62,9 @@ The default e2e test starts the real MCP server over stdio, lists tools, calls s
 The `real_e2e` test is opt-in because it runs the full local pipeline with a GitLab API stub, real git clone,
 Markdown indexing, FastEmbed, persisted `sqlite-vec` vectors, and MCP semantic search. First run may download model
 weights into the configured index directory.
+The `real_gitlab` test is also opt-in and uses `company_kb_sync_repository` against a real GitLab URL. By default it
+uses `https://gitlab.com/gitlab-org/cli` with anonymous auth; set `COMPANY_KB_REAL_GITLAB_URL`,
+`COMPANY_KB_REAL_GITLAB_AUTH_MODE=env`, and `COMPANY_KB_REAL_GITLAB_TOKEN_ENV=GITLAB_TOKEN` for a private test repo.
 
 Pre-commit replaces Husky:
 
@@ -73,6 +78,7 @@ Configured hooks enforce Conventional Commits, run unit tests before each commit
 
 - `company_kb_status`: diagnostic state for auth, sync, and index.
 - `company_kb_sync`: read-only clone/pull and incremental Markdown indexing.
+- `company_kb_sync_repository`: clone and index one GitLab repository by URL with an explicit auth mode.
 - `company_kb_search`: hybrid keyword/vector search with project/path filters and citations.
 - `company_kb_open_doc`: open a chunk or exact source line range.
 - `company_kb_answer`: evidence pack for Copilot synthesis.
@@ -103,6 +109,28 @@ Default config paths:
 - Windows: `%APPDATA%\company-kb\config.yaml`
 
 See `config.example.yaml` for all options.
+
+Repository allowlists can use either GitLab project paths or URLs from the configured GitLab host:
+
+```yaml
+repositories:
+  allowlist:
+    - "gitlab-org/cli"
+    - "https://gitlab.com/gitlab-org/gitlab-runner"
+```
+
+For ad hoc MCP usage, call `company_kb_sync_repository` with a URL and an auth mode:
+
+```json
+{
+  "url": "https://gitlab.com/gitlab-org/cli",
+  "authMode": "anonymous",
+  "force": true
+}
+```
+
+Use `authMode: "env"` plus `tokenEnv: "GITLAB_TOKEN"` for private repositories. Token values should stay in the
+environment, never in MCP tool arguments.
 
 ## Current MVP Limitations
 

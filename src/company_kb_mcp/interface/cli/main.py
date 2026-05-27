@@ -10,9 +10,12 @@ from company_kb_mcp.interface.mcp.server import serve_stdio
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="company-kb-mcp")
-    parser.add_argument("command", choices=["serve", "sync", "status"])
+    parser.add_argument("command", choices=["serve", "sync", "sync-url", "status"])
     parser.add_argument("--config", dest="config_path")
     parser.add_argument("--project")
+    parser.add_argument("--url")
+    parser.add_argument("--auth-mode")
+    parser.add_argument("--token-env")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args(argv)
 
@@ -28,6 +31,15 @@ def main(argv: list[str] | None = None) -> int:
                 project=args.project,
                 force=args.force,
             ).to_dict()
+        elif args.command == "sync-url":
+            if not args.url:
+                parser.error("sync-url requires --url")
+            result = container.sync_repository_url(
+                url=args.url,
+                auth_mode=args.auth_mode,
+                token_env=args.token_env,
+                force=args.force,
+            )
         else:
             auth = container.gitlab.validate_auth()
             counts = container.store.status_counts()

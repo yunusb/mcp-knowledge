@@ -51,6 +51,27 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
 
     @server.tool(
         description=(
+            "Synchronize one GitLab repository by URL. The repository is cloned into the local read-only cache, "
+            "indexed, and made searchable. Pass authMode as anonymous, env, or ssh-agent; do not pass token values."
+        )
+    )
+    def company_kb_sync_repository(
+        url: str,
+        authMode: str | None = None,
+        tokenEnv: str | None = None,
+        force: bool = True,
+    ) -> dict[str, Any]:
+        return _safe(
+            lambda: deps.sync_repository_url(
+                url=url,
+                auth_mode=authMode,
+                token_env=tokenEnv,
+                force=force,
+            )
+        )
+
+    @server.tool(
+        description=(
             "Search approved company Markdown documentation and return ranked snippets with stable GitLab citations. "
             "Use this for discovery questions, finding runbooks, locating ADRs, or collecting evidence before "
             "answering."

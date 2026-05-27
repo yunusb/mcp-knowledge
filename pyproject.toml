@@ -37,6 +37,7 @@ testpaths = ["tests"]
 pythonpath = [".", "src"]
 markers = [
   "real_e2e: exercises the real MCP server with git sync, FastEmbed, and sqlite-vec; may download model weights",
+  "real_gitlab: exercises a real GitLab API and git clone against a public or credentialed repository",
 ]
 
 [tool.coverage.run]

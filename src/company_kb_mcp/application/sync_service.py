@@ -13,6 +13,7 @@ from company_kb_mcp.adapters.gitlab.auth import git_http_env, resolve_gitlab_aut
 from company_kb_mcp.adapters.storage.sqlite import blob_sha, make_document_record
 from company_kb_mcp.adapters.telemetry.logger import Logger
 from company_kb_mcp.domain.errors import CompanyKbError, to_safe_error
+from company_kb_mcp.domain.gitlab_urls import normalize_project_reference
 from company_kb_mcp.domain.models import CompanyKbConfig, GitLabProject, RepositoryRecord, SyncScope, SyncSummary
 from company_kb_mcp.domain.utils import (
     encode_project_path,
@@ -96,9 +97,13 @@ class SyncService:
 
     def _discover_projects(self, *, scope: SyncScope, project: str | None) -> list[GitLabProject]:
         if scope == "project" and project:
-            return [self._gitlab.get_project(project)]
+            return [self._gitlab.get_project(normalize_project_reference(project, self._config.gitlab.base_url))]
         if self._config.repositories.discovery.mode == "explicit":
-            paths = [item for item in self._config.repositories.allowlist if not project or item == project]
+            paths = []
+            for item in self._config.repositories.allowlist:
+                normalized = normalize_project_reference(item, self._config.gitlab.base_url)
+                if not project or item == project or normalized == project:
+                    paths.append(normalized)
             return [self._gitlab.get_project(path) for path in paths]
 
         discovered: list[GitLabProject] = []

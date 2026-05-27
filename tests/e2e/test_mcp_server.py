@@ -26,6 +26,10 @@ def test_mcp_stdio_lists_tools_searches_and_reads_resource(tmp_path: Path) -> No
     anyio.run(_run_mcp_e2e, tmp_path)
 
 
+def test_mcp_sync_repository_accepts_url_and_auth_mode(tmp_path: Path) -> None:
+    anyio.run(_run_sync_repository_url_e2e, tmp_path)
+
+
 async def _run_mcp_e2e(tmp_path: Path) -> None:
     config = make_config(tmp_path)
     seed_document(config, "# Production rollback\n\nRun helm rollback service-x.", tmp_path=tmp_path)[0].close()
@@ -72,6 +76,38 @@ logging:
         assert status_payload["index"]["documents"] == 1
 
 
+async def _run_sync_repository_url_e2e(tmp_path: Path) -> None:
+    origin = tmp_path / "origin"
+    create_git_repo(origin, "# Production rollback\n\nRun helm rollback service-x.")
+    with _gitlab_stub(origin) as base_url:
+        config_path = _write_url_e2e_config(tmp_path)
+        params = StdioServerParameters(
+            command="uv",
+            args=["run", "company-kb-mcp", "serve", "--config", str(config_path)],
+            cwd=Path.cwd(),
+        )
+        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+            await session.initialize()
+            sync = _tool_payload(
+                await session.call_tool(
+                    "company_kb_sync_repository",
+                    {
+                        "url": f"{base_url}/{PROJECT_PATH}",
+                        "authMode": "anonymous",
+                        "force": True,
+                    },
+                )
+            )
+            assert sync["repository"]["project"] == PROJECT_PATH
+            assert sync["repository"]["authMode"] == "anonymous"
+            assert sync["sync"]["status"] == "ok", sync
+            assert sync["sync"]["filesIndexed"] == 1
+
+            search = _tool_payload(await session.call_tool("company_kb_search", {"query": "helm rollback", "limit": 3}))
+            assert search["results"]
+            assert search["results"][0]["source"]["project"] == PROJECT_PATH
+
+
 @pytest.mark.real_e2e
 @pytest.mark.skipif(
     os.environ.get("COMPANY_KB_RUN_REAL_E2E") != "1",
@@ -79,6 +115,15 @@ logging:
 )
 def test_mcp_sync_and_semantic_search_with_real_fastembed(tmp_path: Path) -> None:
     anyio.run(_run_real_fastembed_mcp_e2e, tmp_path)
+
+
+@pytest.mark.real_gitlab
+@pytest.mark.skipif(
+    os.environ.get("COMPANY_KB_RUN_REAL_GITLAB_E2E") != "1",
+    reason="set COMPANY_KB_RUN_REAL_GITLAB_E2E=1 to run against a real GitLab repository",
+)
+def test_mcp_sync_repository_with_real_gitlab_url(tmp_path: Path) -> None:
+    anyio.run(_run_real_gitlab_url_e2e, tmp_path)
 
 
 async def _run_real_fastembed_mcp_e2e(tmp_path: Path) -> None:
@@ -109,6 +154,35 @@ async def _run_real_fastembed_mcp_e2e(tmp_path: Path) -> None:
 
     with sqlite3.connect(index_dir / "company-kb.sqlite") as conn:
         assert conn.execute("SELECT COUNT(*) FROM vector_embeddings").fetchone()[0] > 0
+
+
+async def _run_real_gitlab_url_e2e(tmp_path: Path) -> None:
+    url = os.environ.get("COMPANY_KB_REAL_GITLAB_URL", "https://gitlab.com/gitlab-org/cli")
+    auth_mode = os.environ.get("COMPANY_KB_REAL_GITLAB_AUTH_MODE", "anonymous")
+    token_env = os.environ.get("COMPANY_KB_REAL_GITLAB_TOKEN_ENV")
+    config_path = _write_url_e2e_config(tmp_path)
+    params = StdioServerParameters(
+        command="uv",
+        args=["run", "company-kb-mcp", "serve", "--config", str(config_path)],
+        cwd=Path.cwd(),
+    )
+    tool_args: dict[str, object] = {"url": url, "authMode": auth_mode, "force": True}
+    if token_env:
+        tool_args["tokenEnv"] = token_env
+
+    async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+        await session.initialize()
+        sync = _tool_payload(await session.call_tool("company_kb_sync_repository", tool_args))
+        assert sync["sync"]["status"] == "ok", sync
+        assert sync["sync"]["repositoriesChecked"] == 1
+        assert sync["sync"]["filesIndexed"] > 0
+
+        status = await session.read_resource(AnyUrl("company-kb://index/status"))
+        status_payload = json.loads(status.contents[0].text)
+        assert status_payload["index"]["documents"] > 0
+
+        search = _tool_payload(await session.call_tool("company_kb_search", {"query": "gitlab cli", "limit": 5}))
+        assert search["results"]
 
 
 async def _assert_real_mcp_flow(session: ClientSession) -> None:
@@ -175,6 +249,31 @@ index:
     dimension: 384
   vectorStore:
     provider: sqlite-vec
+logging:
+  level: error
+  logFile: {tmp_path / "server.log"}
+""",
+        encoding="utf-8",
+    )
+    return config_path
+
+
+def _write_url_e2e_config(tmp_path: Path) -> Path:
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        f"""
+gitlab:
+  baseUrl: https://gitlab.example.com
+  auth:
+    mode: anonymous
+repositories:
+  allowlist: []
+sync:
+  cacheDir: {tmp_path / "repos"}
+  sparseCheckout:
+    enabled: false
+index:
+  dataDir: {tmp_path / "index"}
 logging:
   level: error
   logFile: {tmp_path / "server.log"}

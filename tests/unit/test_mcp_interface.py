@@ -6,6 +6,7 @@ from company_kb_mcp.adapters.embedding.disabled import DisabledEmbeddingProvider
 from company_kb_mcp.adapters.vector.disabled import DisabledVectorIndex
 from company_kb_mcp.application.container import AppContainer
 from company_kb_mcp.application.retrieval_service import RetrievalService
+from company_kb_mcp.domain.models import SecurityConfig
 from company_kb_mcp.interface.mcp.server import _filters, _open_document, _safe, _status, create_mcp_server
 from tests.helpers.factories import make_config, seed_document
 
@@ -89,6 +90,80 @@ def test_container_selects_fastembed_provider_without_downloading(monkeypatch, t
 
     assert provider.kwargs["model"] == "fake/model"
     assert provider.kwargs["dimension"] == 3
+
+
+def test_container_sync_repository_url_builds_transient_gitlab_config(monkeypatch, tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    captured = {}
+
+    class FakeGitLabClient:
+        def __init__(self, gitlab_config) -> None:
+            captured["gitlab_config"] = gitlab_config
+
+    class FakeSummary:
+        def to_dict(self):
+            return {"status": "ok", "repositoriesChecked": 1}
+
+    class FakeSyncService:
+        def __init__(self, sync_config, *args) -> None:
+            captured["sync_config"] = sync_config
+
+        def sync(self, *, scope, project, force):
+            captured["sync_args"] = {"scope": scope, "project": project, "force": force}
+            return FakeSummary()
+
+    monkeypatch.setattr("company_kb_mcp.application.container.GitLabClient", FakeGitLabClient)
+    monkeypatch.setattr("company_kb_mcp.application.container.SyncService", FakeSyncService)
+    container = AppContainer(
+        config=config,
+        logger=None,  # type: ignore[arg-type]
+        gitlab=FakeGitLab(),  # type: ignore[arg-type]
+        store=None,  # type: ignore[arg-type]
+        retrieval=None,  # type: ignore[arg-type]
+        sync=FakeSync(),  # type: ignore[arg-type]
+        embedding_provider=DisabledEmbeddingProvider(),
+        vector_index=DisabledVectorIndex(),
+    )
+
+    result = container.sync_repository_url(
+        url="https://gitlab.example.com/engineering/platform/runbooks.git",
+        auth_mode="anonymous",
+        force=True,
+    )
+
+    assert result["repository"]["project"] == "engineering/platform/runbooks"
+    assert result["repository"]["authMode"] == "anonymous"
+    assert captured["gitlab_config"].gitlab.base_url == "https://gitlab.example.com"
+    assert captured["sync_config"].repositories.allowlist == ["engineering/platform/runbooks"]
+    assert captured["sync_args"] == {
+        "scope": "project",
+        "project": "engineering/platform/runbooks",
+        "force": True,
+    }
+
+
+def test_container_sync_repository_url_enforces_allowed_hosts(tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    config = config.__class__(
+        **{
+            **config.__dict__,
+            "security": SecurityConfig(allowed_url_hosts=["gitlab.example.com"]),
+        }
+    )
+    container = AppContainer(
+        config=config,
+        logger=None,  # type: ignore[arg-type]
+        gitlab=FakeGitLab(),  # type: ignore[arg-type]
+        store=None,  # type: ignore[arg-type]
+        retrieval=None,  # type: ignore[arg-type]
+        sync=FakeSync(),  # type: ignore[arg-type]
+        embedding_provider=DisabledEmbeddingProvider(),
+        vector_index=DisabledVectorIndex(),
+    )
+
+    result = _safe(lambda: container.sync_repository_url(url="https://gitlab.other.example.com/group/project"))
+
+    assert result["error"]["code"] == "GITLAB_HOST_NOT_ALLOWED"
 
 
 def test_mcp_safe_wraps_errors_and_server_registers(tmp_path: Path) -> None:

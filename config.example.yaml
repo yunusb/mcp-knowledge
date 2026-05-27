@@ -1,7 +1,7 @@
 gitlab:
   baseUrl: "https://gitlab.example.com"
   auth:
-    mode: "env"
+    mode: "env" # anonymous | env | token-from-keychain | oauth | ssh-agent
     tokenEnv: "GITLAB_TOKEN"
 
 repositories:
