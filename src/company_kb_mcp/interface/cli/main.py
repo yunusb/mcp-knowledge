@@ -20,10 +20,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "serve":
-        serve_stdio(args.config_path)
+        serve_stdio(args.config_path, allow_missing_config=True)
         return 0
 
-    container = build_container(args.config_path, allow_missing_config=args.command == "status")
+    container = build_container(args.config_path, allow_missing_config=True)
     try:
         if args.command == "sync":
             result: dict[str, Any] = container.sync.sync(
@@ -43,8 +43,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             auth = container.gitlab.validate_auth()
             counts = container.store.status_counts()
+            status_ok = auth.get("authenticated") or container.config.gitlab.auth.mode == "anonymous"
             result = {
-                "status": "ok" if auth.get("authenticated") else "degraded",
+                "status": "ok" if status_ok else "degraded",
                 "gitlab": {
                     "baseUrl": container.config.gitlab.base_url,
                     "authenticated": auth.get("authenticated"),

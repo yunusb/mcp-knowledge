@@ -1,11 +1,12 @@
 # Company KB MCP
 
-Local-first MCP server and VS Code Agent Plugin for searching company Markdown knowledge stored in approved GitLab repositories.
+Local-first MCP server and VS Code Agent Plugin for pulling GitLab Markdown repositories into a local RAG index.
 
 The MVP is read-only:
 
-- authenticates to GitLab with `GITLAB_TOKEN`;
-- discovers explicit allowlist projects;
+- pulls public GitLab repositories anonymously;
+- uses `GITLAB_TOKEN` automatically when it is present for private repositories;
+- can still sync configured project allowlists for managed deployments;
 - clones or updates shallow local repository mirrors;
 - indexes Markdown and MDX files into SQLite + FTS5;
 - persists optional local vectors with `sqlite-vec`;
@@ -17,7 +18,7 @@ The MVP is read-only:
 - Python 3.11 or newer
 - uv
 - Git 2.30 or newer
-- GitLab token with `read_api` and `read_repository`
+- optional GitLab token with `read_api` and `read_repository` for private repositories
 
 ## Install
 
@@ -26,7 +27,19 @@ uv sync --dev
 uv run company-kb-mcp status
 ```
 
-For local development:
+Start the MCP server without creating a config file:
+
+```bash
+uv run company-kb-mcp serve
+```
+
+Then ask the MCP client to call `company_kb_sync_repository` with a GitLab URL. Public repositories use anonymous
+auth. For private repositories, set `GITLAB_TOKEN` before starting the server.
+
+For portable no-config deployments, these optional environment variables override the default local paths:
+`COMPANY_KB_CACHE_DIR`, `COMPANY_KB_DATA_DIR`, and `COMPANY_KB_LOG_FILE`.
+
+For config-driven local development:
 
 ```bash
 export GITLAB_TOKEN="..."
@@ -40,7 +53,7 @@ uv run company-kb-mcp serve --config ~/.company-kb/config.yaml
 ```bash
 company-kb-mcp serve --config /path/to/config.yaml
 company-kb-mcp sync --config /path/to/config.yaml
-company-kb-mcp sync-url --url https://gitlab.com/gitlab-org/cli --auth-mode anonymous --config /path/to/config.yaml
+company-kb-mcp sync-url --url https://gitlab.com/gitlab-org/cli
 company-kb-mcp status --config /path/to/config.yaml
 ```
 
@@ -78,7 +91,8 @@ Configured hooks enforce Conventional Commits, run unit tests before each commit
 
 - `company_kb_status`: diagnostic state for auth, sync, and index.
 - `company_kb_sync`: read-only clone/pull and incremental Markdown indexing.
-- `company_kb_sync_repository`: clone and index one GitLab repository by URL with an explicit auth mode.
+- `company_kb_sync_repository`: clone and index one GitLab repository by URL. Defaults to `GITLAB_TOKEN` when set,
+  otherwise anonymous.
 - `company_kb_search`: hybrid keyword/vector search with project/path filters and citations.
 - `company_kb_open_doc`: open a chunk or exact source line range.
 - `company_kb_answer`: evidence pack for Copilot synthesis.
@@ -110,7 +124,20 @@ Default config paths:
 
 See `config.example.yaml` for all options.
 
-Repository allowlists can use either GitLab project paths or URLs from the configured GitLab host:
+Config is optional for ad hoc MCP usage. Call `company_kb_sync_repository` with a URL:
+
+```json
+{
+  "url": "https://gitlab.com/gitlab-org/cli",
+  "force": true
+}
+```
+
+Use `authMode: "env"` plus `tokenEnv: "GITLAB_TOKEN"` only when you need to override the default. Token values should
+stay in the environment, never in MCP tool arguments.
+
+Repository allowlists remain available for managed deployments and can use either GitLab project paths or URLs from the
+configured GitLab host:
 
 ```yaml
 repositories:
@@ -119,24 +146,11 @@ repositories:
     - "https://gitlab.com/gitlab-org/gitlab-runner"
 ```
 
-For ad hoc MCP usage, call `company_kb_sync_repository` with a URL and an auth mode:
-
-```json
-{
-  "url": "https://gitlab.com/gitlab-org/cli",
-  "authMode": "anonymous",
-  "force": true
-}
-```
-
-Use `authMode: "env"` plus `tokenEnv: "GITLAB_TOKEN"` for private repositories. Token values should stay in the
-environment, never in MCP tool arguments.
-
 ## Current MVP Limitations
 
 - The default vector path uses `sqlite-vec` plus FastEmbed with `BAAI/bge-small-en-v1.5`.
   The `hashing` provider remains available for tests and zero-download development.
   A TurboVec adapter can be added behind the same ports without changing MCP tools.
 - Production keychain and OAuth auth modes return clear unsupported-mode errors until implemented.
-- The first implementation uses explicit allowlists as the safest discovery mode.
+- Group discovery is still not implemented; ad hoc URL sync is the simple path.
 - `company_kb_open_doc` reads the current local cache; historical commit checkout is not implemented.

@@ -30,6 +30,10 @@ def test_mcp_sync_repository_accepts_url_and_auth_mode(tmp_path: Path) -> None:
     anyio.run(_run_sync_repository_url_e2e, tmp_path)
 
 
+def test_mcp_sync_repository_works_without_config_file(tmp_path: Path) -> None:
+    anyio.run(_run_sync_repository_url_without_config_e2e, tmp_path)
+
+
 async def _run_mcp_e2e(tmp_path: Path) -> None:
     config = make_config(tmp_path)
     seed_document(config, "# Production rollback\n\nRun helm rollback service-x.", tmp_path=tmp_path)[0].close()
@@ -106,6 +110,38 @@ async def _run_sync_repository_url_e2e(tmp_path: Path) -> None:
             search = _tool_payload(await session.call_tool("company_kb_search", {"query": "helm rollback", "limit": 3}))
             assert search["results"]
             assert search["results"][0]["source"]["project"] == PROJECT_PATH
+
+
+async def _run_sync_repository_url_without_config_e2e(tmp_path: Path) -> None:
+    origin = tmp_path / "origin"
+    create_git_repo(origin, "# Production rollback\n\nRun helm rollback service-x.")
+    with _gitlab_stub(origin) as base_url:
+        params = StdioServerParameters(
+            command="uv",
+            args=["run", "company-kb-mcp", "serve", "--config", str(tmp_path / "missing.yaml")],
+            cwd=Path.cwd(),
+            env={
+                **os.environ,
+                "COMPANY_KB_CACHE_DIR": str(tmp_path / "repos"),
+                "COMPANY_KB_DATA_DIR": str(tmp_path / "index"),
+                "COMPANY_KB_LOG_FILE": str(tmp_path / "server.log"),
+            },
+        )
+        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+            await session.initialize()
+            sync = _tool_payload(
+                await session.call_tool(
+                    "company_kb_sync_repository",
+                    {
+                        "url": f"{base_url}/{PROJECT_PATH}",
+                        "authMode": "anonymous",
+                        "force": True,
+                    },
+                )
+            )
+
+            assert sync["sync"]["status"] == "ok", sync
+            assert sync["sync"]["filesIndexed"] == 1
 
 
 @pytest.mark.real_e2e

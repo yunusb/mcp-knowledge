@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
@@ -35,14 +34,14 @@ from company_kb_mcp.domain.models import (
 class AuthConfigModel(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    mode: str = "env"
+    mode: str = "anonymous"
     token_env: str = Field("GITLAB_TOKEN", alias="tokenEnv")
 
 
 class GitLabConfigModel(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    base_url: HttpUrl = Field(alias="baseUrl")
+    base_url: HttpUrl = Field("https://gitlab.com", alias="baseUrl")
     auth: AuthConfigModel = Field(default_factory=AuthConfigModel)
 
 
@@ -129,7 +128,7 @@ class LoggingConfigModel(BaseModel):
 
 
 class CompanyKbConfigModel(BaseModel):
-    gitlab: GitLabConfigModel
+    gitlab: GitLabConfigModel = Field(default_factory=GitLabConfigModel)
     repositories: RepositoriesConfigModel = Field(default_factory=RepositoriesConfigModel)
     sync: SyncConfigModel = Field(default_factory=SyncConfigModel)
     index: IndexConfigModel = Field(default_factory=IndexConfigModel)
@@ -145,12 +144,7 @@ def config_path_from_env_or_default(explicit_path: str | None = None) -> Path:
 def load_config(explicit_path: str | None = None) -> CompanyKbConfig:
     path = config_path_from_env_or_default(explicit_path)
     if not path.exists():
-        raise CompanyKbError(
-            "CONFIG_NOT_FOUND",
-            "Company KB config file was not found.",
-            safe_details=str(path),
-            suggested_action="Create config.yaml or set COMPANY_KB_CONFIG to an absolute path.",
-        )
+        return _to_domain(CompanyKbConfigModel.model_validate({}), path)
 
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -172,8 +166,7 @@ def load_config_or_default_for_status(explicit_path: str | None = None) -> Compa
     path = config_path_from_env_or_default(explicit_path)
     if path.exists():
         return load_config(str(path))
-    raw: dict[str, Any] = {"gitlab": {"baseUrl": "https://gitlab.example.com"}}
-    return _to_domain(CompanyKbConfigModel.model_validate(raw), path)
+    return _to_domain(CompanyKbConfigModel.model_validate({}), path)
 
 
 def _to_domain(model: CompanyKbConfigModel, path: Path) -> CompanyKbConfig:

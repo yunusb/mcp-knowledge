@@ -64,6 +64,24 @@ def test_mcp_helpers_status_filters_and_open_document(tmp_path: Path) -> None:
     store.close()
 
 
+def test_mcp_status_is_ok_for_anonymous_mode(tmp_path: Path) -> None:
+    config = make_config(tmp_path, auth_mode="anonymous")
+    store, _chunk_id = seed_document(config, "# Rollback\n\nRun helm rollback.", tmp_path=tmp_path)
+    container = AppContainer(
+        config=config,
+        logger=None,  # type: ignore[arg-type]
+        gitlab=FakeGitLab(),  # type: ignore[arg-type]
+        store=store,
+        retrieval=RetrievalService(config, store, DisabledVectorIndex(), DisabledEmbeddingProvider()),
+        sync=FakeSync(),  # type: ignore[arg-type]
+        embedding_provider=DisabledEmbeddingProvider(),
+        vector_index=DisabledVectorIndex(),
+    )
+
+    assert _status(container)["status"] == "ok"
+    store.close()
+
+
 def test_container_selects_fastembed_provider_without_downloading(monkeypatch, tmp_path: Path) -> None:
     from company_kb_mcp.application.container import _embedding_provider
     from company_kb_mcp.domain.models import EmbeddingConfig, IndexConfig
@@ -140,6 +158,86 @@ def test_container_sync_repository_url_builds_transient_gitlab_config(monkeypatc
         "project": "engineering/platform/runbooks",
         "force": True,
     }
+
+
+def test_container_sync_repository_url_defaults_to_env_when_token_exists(monkeypatch, tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    captured = {}
+
+    class FakeGitLabClient:
+        def __init__(self, gitlab_config) -> None:
+            captured["gitlab_config"] = gitlab_config
+
+    class FakeSummary:
+        def to_dict(self):
+            return {"status": "ok", "repositoriesChecked": 1}
+
+    class FakeSyncService:
+        def __init__(self, *args) -> None:
+            pass
+
+        def sync(self, **kwargs):
+            return FakeSummary()
+
+    monkeypatch.setattr("company_kb_mcp.application.container.GitLabClient", FakeGitLabClient)
+    monkeypatch.setattr("company_kb_mcp.application.container.SyncService", FakeSyncService)
+    monkeypatch.setenv("GITLAB_TOKEN", "token")
+    container = AppContainer(
+        config=config,
+        logger=None,  # type: ignore[arg-type]
+        gitlab=FakeGitLab(),  # type: ignore[arg-type]
+        store=None,  # type: ignore[arg-type]
+        retrieval=None,  # type: ignore[arg-type]
+        sync=FakeSync(),  # type: ignore[arg-type]
+        embedding_provider=DisabledEmbeddingProvider(),
+        vector_index=DisabledVectorIndex(),
+    )
+
+    result = container.sync_repository_url(url="https://gitlab.example.com/engineering/platform/runbooks")
+
+    assert result["repository"]["authMode"] == "env"
+    assert result["repository"]["tokenEnv"] == "GITLAB_TOKEN"
+    assert captured["gitlab_config"].gitlab.auth.mode == "env"
+
+
+def test_container_sync_repository_url_defaults_to_anonymous_without_token(monkeypatch, tmp_path: Path) -> None:
+    config = make_config(tmp_path)
+    captured = {}
+
+    class FakeGitLabClient:
+        def __init__(self, gitlab_config) -> None:
+            captured["gitlab_config"] = gitlab_config
+
+    class FakeSummary:
+        def to_dict(self):
+            return {"status": "ok", "repositoriesChecked": 1}
+
+    class FakeSyncService:
+        def __init__(self, *args) -> None:
+            pass
+
+        def sync(self, **kwargs):
+            return FakeSummary()
+
+    monkeypatch.setattr("company_kb_mcp.application.container.GitLabClient", FakeGitLabClient)
+    monkeypatch.setattr("company_kb_mcp.application.container.SyncService", FakeSyncService)
+    monkeypatch.delenv("GITLAB_TOKEN", raising=False)
+    container = AppContainer(
+        config=config,
+        logger=None,  # type: ignore[arg-type]
+        gitlab=FakeGitLab(),  # type: ignore[arg-type]
+        store=None,  # type: ignore[arg-type]
+        retrieval=None,  # type: ignore[arg-type]
+        sync=FakeSync(),  # type: ignore[arg-type]
+        embedding_provider=DisabledEmbeddingProvider(),
+        vector_index=DisabledVectorIndex(),
+    )
+
+    result = container.sync_repository_url(url="https://gitlab.example.com/engineering/platform/runbooks")
+
+    assert result["repository"]["authMode"] == "anonymous"
+    assert result["repository"]["tokenEnv"] is None
+    assert captured["gitlab_config"].gitlab.auth.mode == "anonymous"
 
 
 def test_container_sync_repository_url_enforces_allowed_hosts(tmp_path: Path) -> None:

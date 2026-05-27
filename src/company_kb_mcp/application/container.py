@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -47,6 +48,8 @@ class AppContainer:
         force: bool = True,
     ) -> dict[str, Any]:
         parsed = parse_gitlab_repository_url(url)
+        effective_token_env = token_env or self.config.gitlab.auth.token_env
+        effective_auth_mode = auth_mode or ("env" if os.environ.get(effective_token_env) else "anonymous")
         if self.config.security.allowed_url_hosts and parsed.host not in self.config.security.allowed_url_hosts:
             raise CompanyKbError(
                 "GITLAB_HOST_NOT_ALLOWED",
@@ -60,8 +63,8 @@ class AppContainer:
             gitlab=GitLabConfig(
                 base_url=parsed.base_url,
                 auth=AuthConfig(
-                    mode=auth_mode or self.config.gitlab.auth.mode,  # type: ignore[arg-type]
-                    token_env=token_env or self.config.gitlab.auth.token_env,
+                    mode=effective_auth_mode,  # type: ignore[arg-type]
+                    token_env=effective_token_env,
                 ),
             ),
             repositories=RepositoriesConfig(

@@ -1,16 +1,17 @@
+# Config is optional for ad hoc MCP usage. Without this file, call
+# company_kb_sync_repository with a GitLab URL; it uses GITLAB_TOKEN when set,
+# otherwise anonymous auth for public repositories.
 gitlab:
-  baseUrl: "https://gitlab.example.com"
+  baseUrl: "https://gitlab.com"
   auth:
-    mode: "env" # anonymous | env | token-from-keychain | oauth | ssh-agent
+    mode: "env" # anonymous | env | ssh-agent
     tokenEnv: "GITLAB_TOKEN"
 
 repositories:
   discovery:
     mode: "explicit"
     includeArchived: false
-  allowlist:
-    - "engineering/platform/runbooks"
-    - "engineering/platform/architecture"
+  allowlist: []
 
 sync:
   defaultBranchOnly: true
@@ -47,8 +48,8 @@ security:
   readOnly: true
   redactSecrets: true
   maxReturnedChars: 12000
-  allowedUrlHosts:
-    - "gitlab.example.com"
+  # Leave empty to allow any GitLab host in ad hoc repository URLs.
+  allowedUrlHosts: []
 
 logging:
   level: "info"

@@ -24,8 +24,8 @@ def create_mcp_server(config_path: str | None = None, *, allow_missing_config: b
     return server
 
 
-def serve_stdio(config_path: str | None = None) -> None:
-    create_mcp_server(config_path).run(transport="stdio")
+def serve_stdio(config_path: str | None = None, *, allow_missing_config: bool = False) -> None:
+    create_mcp_server(config_path, allow_missing_config=allow_missing_config).run(transport="stdio")
 
 
 def _register_tools(server: FastMCP, deps: AppContainer) -> None:
@@ -52,7 +52,8 @@ def _register_tools(server: FastMCP, deps: AppContainer) -> None:
     @server.tool(
         description=(
             "Synchronize one GitLab repository by URL. The repository is cloned into the local read-only cache, "
-            "indexed, and made searchable. Pass authMode as anonymous, env, or ssh-agent; do not pass token values."
+            "indexed, and made searchable. Auth defaults to env when GITLAB_TOKEN is set, otherwise anonymous. "
+            "Pass authMode as anonymous, env, or ssh-agent when you need to override it; do not pass token values."
         )
     )
     def company_kb_sync_repository(
@@ -202,7 +203,7 @@ def _status(deps: AppContainer) -> dict[str, Any]:
     auth = deps.gitlab.validate_auth()
     counts = deps.store.status_counts()
     return {
-        "status": "ok" if auth.get("authenticated") else "degraded",
+        "status": "ok" if auth.get("authenticated") or deps.config.gitlab.auth.mode == "anonymous" else "degraded",
         "gitlab": {
             "baseUrl": deps.config.gitlab.base_url,
             "authenticated": auth.get("authenticated"),

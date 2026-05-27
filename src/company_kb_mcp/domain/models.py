@@ -14,7 +14,7 @@ VectorStoreProvider = Literal["sqlite-vec", "turbovec", "disabled"]
 
 @dataclass(frozen=True)
 class AuthConfig:
-    mode: AuthMode = "env"
+    mode: AuthMode = "anonymous"
     token_env: str = "GITLAB_TOKEN"
 
 

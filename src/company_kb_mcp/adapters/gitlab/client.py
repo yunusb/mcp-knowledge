@@ -19,6 +19,8 @@ class GitLabClient(GitLabCatalogPort):
         self._base = config.gitlab.base_url.rstrip("/")
 
     def validate_auth(self) -> dict[str, str | bool | None]:
+        if self._config.gitlab.auth.mode == "anonymous":
+            return {"authenticated": False, "message": "Using anonymous GitLab access for public repositories."}
         try:
             data = self._request_json("/api/v4/user")
             return {

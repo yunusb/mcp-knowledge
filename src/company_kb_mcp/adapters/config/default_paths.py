@@ -18,6 +18,8 @@ def platform_config_path() -> Path:
 
 
 def platform_cache_dir() -> Path:
+    if value := os.environ.get("COMPANY_KB_CACHE_DIR"):
+        return Path(value).expanduser()
     system = platform.system()
     if system == "Darwin":
         return Path.home() / "Library" / "Caches" / APP_NAME / "repos"
@@ -28,6 +30,8 @@ def platform_cache_dir() -> Path:
 
 
 def platform_data_dir() -> Path:
+    if value := os.environ.get("COMPANY_KB_DATA_DIR"):
+        return Path(value).expanduser()
     system = platform.system()
     if system == "Darwin":
         return Path.home() / "Library" / "Application Support" / APP_NAME / "index"
@@ -38,6 +42,8 @@ def platform_data_dir() -> Path:
 
 
 def platform_log_file() -> Path:
+    if value := os.environ.get("COMPANY_KB_LOG_FILE"):
+        return Path(value).expanduser()
     system = platform.system()
     if system == "Darwin":
         return Path.home() / "Library" / "Logs" / APP_NAME / "company-kb-mcp.log"
