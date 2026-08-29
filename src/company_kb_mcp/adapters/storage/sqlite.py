@@ -229,9 +229,13 @@ class SQLiteDocumentStore(DocumentStorePort):
             conditions.append("c.path LIKE ? ESCAPE '\\'")
             params.append(f"{_escape_like(normalize_posix_path(filters.path_prefix))}%")
         if filters.updated_after:
-            conditions.append("(d.last_commit_at IS NULL OR d.last_commit_at >= ?)")
+            conditions.append("d.last_commit_at IS NOT NULL AND d.last_commit_at >= ?")
             params.append(filters.updated_after)
-        params.append(limit)
+        for tag in filters.tags:
+            conditions.append("c.metadata_json LIKE ? ESCAPE '\\'")
+            params.append(f'%"{_escape_like(tag)}"%')
+        sql_limit = limit * 5 if filters.tags else limit
+        params.append(sql_limit)
 
         rows = self._conn.execute(
             f"""
@@ -251,7 +255,10 @@ class SQLiteDocumentStore(DocumentStorePort):
             """,
             params,
         ).fetchall()
-        return [_row_to_search_row(row) for row in rows]
+        results = [_row_to_search_row(row) for row in rows]
+        if filters.tags:
+            results = [row for row in results if _matches_tags(row.metadata_json, filters.tags)]
+        return results[:limit]
 
     def get_chunk(self, chunk_id: str) -> ChunkSearchRow | None:
         row = self._conn.execute(
@@ -304,6 +311,13 @@ class SQLiteDocumentStore(DocumentStorePort):
     def list_chunk_ids_for_repository(self, repository_id: str) -> list[str]:
         rows = self._conn.execute("SELECT id FROM chunks WHERE repository_id = ?", (repository_id,)).fetchall()
         return [row["id"] for row in rows]
+
+    def list_document_paths_for_repository(self, repository_id: str) -> list[str]:
+        rows = self._conn.execute(
+            "SELECT path FROM documents WHERE repository_id = ? ORDER BY path",
+            (repository_id,),
+        ).fetchall()
+        return [row["path"] for row in rows]
 
     def list_recent_changes(self, days: int, project: str | None, limit: int) -> list[dict[str, Any]]:
         cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
@@ -514,3 +528,21 @@ def _to_fts_query(query: str) -> str:
 
 def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _matches_tags(metadata_json: str | None, required_tags: list[str]) -> bool:
+    if not required_tags:
+        return True
+    try:
+        metadata = json.loads(metadata_json or "{}")
+    except json.JSONDecodeError:
+        return False
+    tags = metadata.get("tags") or metadata.get("frontmatter", {}).get("tags")
+    if isinstance(tags, str):
+        actual = {tags}
+    elif isinstance(tags, list):
+        actual = {str(tag) for tag in tags}
+    else:
+        actual = set()
+    required = {str(tag) for tag in required_tags}
+    return required.issubset(actual)

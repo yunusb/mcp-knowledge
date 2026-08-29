@@ -245,12 +245,18 @@ class SyncService:
                 )
                 return {"updated": False, "filesIndexed": 0, "filesDeleted": 0}
 
+            full_reindex = force or cloned or not old_sha
             changed = (
                 self._list_markdown_files(repo.local_path)
-                if force or cloned or not old_sha
+                if full_reindex
                 else self._changed_markdown_files(repo.local_path, old_sha, new_sha)
             )
+            if changed is None:
+                full_reindex = True
+                changed = self._list_markdown_files(repo.local_path)
+            pruned = self._prune_stale_documents(updated_repo, changed) if full_reindex else 0
             indexed, deleted = self._index_files(updated_repo, changed, new_sha)
+            deleted += pruned
             self._logger.info(
                 "Repository sync completed",
                 {
@@ -261,6 +267,7 @@ class SyncService:
                     "changedFiles": len(changed),
                     "filesIndexed": indexed,
                     "filesDeleted": deleted,
+                    "fullReindex": full_reindex,
                 },
             )
             return {"updated": True, "filesIndexed": indexed, "filesDeleted": deleted}
@@ -372,7 +379,7 @@ class SyncService:
             "Vector embeddings upserted", {"chunks": len(embedded), "model": self._embedding_provider.model}
         )
 
-    def _changed_markdown_files(self, repo_path: str, old_sha: str, new_sha: str) -> list[dict[str, str]]:
+    def _changed_markdown_files(self, repo_path: str, old_sha: str, new_sha: str) -> list[dict[str, str]] | None:
         try:
             output = self._git.run(
                 ["diff", "--name-status", old_sha, new_sha, "--", "*.md", "*.mdx", "README*"],
@@ -381,7 +388,7 @@ class SyncService:
             return _parse_name_status(output)
         except Exception as exc:
             self._logger.warn("Git diff failed; falling back to full Markdown file listing", {"error": str(exc)})
-            return self._list_markdown_files(repo_path)
+            return None
 
     def _list_markdown_files(self, repo_path: str) -> list[dict[str, str]]:
         output = self._git.run(["ls-files"], cwd=repo_path)
@@ -402,6 +409,24 @@ class SyncService:
             return {"sha": sha or None, "date": date or None}
         except Exception:
             return {"sha": None, "date": None}
+
+    def _prune_stale_documents(self, repo: RepositoryRecord, current_files: list[dict[str, str]]) -> int:
+        current_paths = {
+            normalize_posix_path(item["path"])
+            for item in current_files
+            if not item["status"].startswith("D")
+            and is_markdown_path(item["path"])
+            and not self._excluded_path(item["path"])
+        }
+        deleted = 0
+        for indexed_path in self._store.list_document_paths_for_repository(repo.id):
+            if indexed_path in current_paths:
+                continue
+            self._vector_index.delete(self._store.list_chunk_ids_for_document_path(repo.id, indexed_path))
+            self._store.delete_document_by_path(repo.id, indexed_path)
+            deleted += 1
+            self._logger.info("Pruned stale indexed document", {"project": repo.project_path, "path": indexed_path})
+        return deleted
 
     def _safe_rev_parse(self, repo_path: str) -> str | None:
         try:

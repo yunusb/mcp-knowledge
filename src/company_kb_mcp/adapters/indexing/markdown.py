@@ -120,7 +120,13 @@ class MarkdownIndexer(MarkdownIndexerPort):
                     content_hash=sha256(retrieval_content),
                     token_count=approximate_token_count(retrieval_content),
                     metadata_json=json.dumps(
-                        {"canonicalUrl": canonical_gitlab_blob_url(repo, normalized, commit_sha, line_start, line_end)}
+                        {
+                            "canonicalUrl": canonical_gitlab_blob_url(
+                                repo, normalized, commit_sha, line_start, line_end
+                            ),
+                            "frontmatter": parsed.frontmatter,
+                            "tags": _frontmatter_tags(parsed.frontmatter),
+                        }
                     ),
                 )
             )
@@ -145,6 +151,15 @@ def _extract_frontmatter(raw: str) -> tuple[dict[str, object], int]:
             data = yaml.safe_load("\n".join(lines[1:index])) or {}
             return (data if isinstance(data, dict) else {}), index + 1
     return {}, 0
+
+
+def _frontmatter_tags(frontmatter: dict[str, object]) -> list[str]:
+    tags = frontmatter.get("tags")
+    if isinstance(tags, str):
+        return [tags]
+    if isinstance(tags, list):
+        return [str(tag) for tag in tags]
+    return []
 
 
 def _heading_text(tokens: list[Token], index: int) -> str:

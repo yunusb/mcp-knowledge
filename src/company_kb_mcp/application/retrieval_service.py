@@ -70,7 +70,7 @@ class RetrievalService:
         use_keyword = search_mode in {"keyword", "hybrid"} or not self._vector_index.is_enabled()
         keyword_rows = self._store.keyword_search(query, effective_filters, safe_limit * 3) if use_keyword else []
         keyword_results = [
-            _row_to_result(self._config, row, _score_from_rank(row.rank, index))
+            _row_to_result(self._config, row, _keyword_score(row, query, index))
             for index, row in enumerate(keyword_rows)
         ]
         semantic_results = self._semantic_search(query, effective_filters, safe_limit * 3, search_mode)
@@ -197,6 +197,32 @@ def _score_from_rank(rank: float, index: int) -> float:
     rank_score = 1 / (1 + abs(rank)) if rank == rank else 0.5
     position_penalty = max(0, 1 - index * 0.025)
     return min(1, max(0.01, rank_score * position_penalty))
+
+
+def _keyword_score(row: Any, query: str, index: int) -> float:
+    score = _score_from_rank(row.rank, index)
+    normalized_query = _normalize_for_boost(query)
+    if not normalized_query:
+        return score
+    content = _normalize_for_boost(row.content)
+    title = _normalize_for_boost(row.title or "")
+    heading = _normalize_for_boost(row.heading_path or "")
+    path = _normalize_for_boost(row.path)
+    if normalized_query in title or normalized_query in heading:
+        score += 0.18
+    if normalized_query in content:
+        score += 0.12
+    terms = [term for term in normalized_query.split() if len(term) > 1]
+    if terms:
+        title_hits = sum(1 for term in terms if term in title or term in heading)
+        path_hits = sum(1 for term in terms if term in path)
+        score += min(0.12, title_hits * 0.04)
+        score += min(0.06, path_hits * 0.02)
+    return min(1.0, max(0.01, score))
+
+
+def _normalize_for_boost(value: str) -> str:
+    return re.sub(r"\s+", " ", value.lower()).strip()
 
 
 def _clean_snippet(text: str) -> str:

@@ -171,8 +171,11 @@ def _filter_conditions(filters: SearchFilters) -> tuple[list[str], list[Any]]:
         conditions.append("c.path LIKE ? ESCAPE '\\'")
         params.append(f"{_escape_like(normalize_posix_path(filters.path_prefix))}%")
     if filters.updated_after:
-        conditions.append("(d.last_commit_at IS NULL OR d.last_commit_at >= ?)")
+        conditions.append("d.last_commit_at IS NOT NULL AND d.last_commit_at >= ?")
         params.append(filters.updated_after)
+    for tag in filters.tags:
+        conditions.append("c.metadata_json LIKE ? ESCAPE '\\'")
+        params.append(f'%"{_escape_like(tag)}"%')
     return conditions, params
 
 
